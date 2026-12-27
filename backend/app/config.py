@@ -3,11 +3,17 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
+BACKEND_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
-load_dotenv(BASE_DIR / "backend" / ".env")
+load_dotenv(BACKEND_DIR / ".env")
 
-DB_PATH = os.getenv("TWIGGY_DB_PATH", str(BASE_DIR / "data" / "twiggy_genie.db"))
-DATA_DIR = Path(os.getenv("TWIGGY_DATA_DIR", str(BASE_DIR / "data" / "raw" / "twiggy_genie_v1")))
+_default_db = "/tmp/twiggy_genie.db" if os.getenv("VERCEL") else str(BASE_DIR / "data" / "twiggy_genie.db")
+DB_PATH = os.getenv("TWIGGY_DB_PATH", _default_db)
+
+_bundled_data = BACKEND_DIR / "data" / "twiggy_genie_v1"
+_repo_data = BASE_DIR / "data" / "raw" / "twiggy_genie_v1"
+_default_data_dir = str(_repo_data if _repo_data.exists() else _bundled_data)
+DATA_DIR = Path(os.getenv("TWIGGY_DATA_DIR", _default_data_dir))
 CONFIRMATION_TTL_SECONDS = int(os.getenv("CONFIRMATION_TTL_SECONDS", "300"))
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
 GROQ_API_KEY = os.getenv("GROQ_API_KEY", "").strip()
