@@ -2,9 +2,9 @@ name: Twiggy Genie CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, upgrade/production-v2]
   pull_request:
-    branches: [main]
+    branches: [main, upgrade/production-v2]
 
 jobs:
   backend-tests:
@@ -34,3 +34,9 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npm run build
+
+  docker-compose-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet

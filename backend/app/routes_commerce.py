@@ -115,6 +115,39 @@ def read_all_notifications(user: dict = Depends(get_current_user)):
     return notifications.mark_all_read(user)
 
 
+@router.post("/api/webhooks/resend")
+async def resend_webhook(payload: dict):
+    """Update notification email_status from Resend delivery webhooks."""
+    event_type = str(payload.get("type", "")).strip()
+    status_map = {
+        "email.delivered": "delivered",
+        "email.bounced": "bounced",
+        "email.delivery_delayed": "delayed",
+        "email.failed": "failed",
+    }
+    new_status = status_map.get(event_type)
+    subject = str((payload.get("data") or {}).get("subject", ""))
+    if not new_status or "ORD-" not in subject:
+        return {"received": True, "updated": False}
+    import re
+    m = re.search(r"(ORD-[A-Z0-9]+)", subject)
+    if not m:
+        return {"received": True, "updated": False}
+    order_id = m.group(1)
+    from app.db import get_conn
+    notifications._ensure_notifications_table()
+    conn = get_conn()
+    try:
+        cur = conn.execute(
+            "UPDATE notifications SET email_status = ? WHERE order_id = ?",
+            (new_status, order_id),
+        )
+        conn.commit()
+        return {"received": True, "updated": cur.rowcount > 0, "order_id": order_id, "email_status": new_status}
+    finally:
+        conn.close()
+
+
 @router.get("/api/orders")
 def list_orders(user: dict = Depends(get_current_user)):
     return {"orders": commerce.track_order(user)}
