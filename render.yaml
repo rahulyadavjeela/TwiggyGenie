@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: twiggy-genie-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: TWIGGY_DB_PATH
+        value: /var/data/twiggy_genie.db
+      - key: TWIGGY_DATA_DIR
+        value: /app/data/raw/twiggy_genie_v1
+      - key: CONFIRMATION_TTL_SECONDS
+        value: "300"
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+    disk:
+      name: twiggy-data
+      mountPath: /var/data
+      sizeGB: 1
