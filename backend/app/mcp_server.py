@@ -1,6 +1,7 @@
 import contextvars
 from typing import Optional
 from mcp.server.mcpserver import MCPServer
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 from app import commerce
 from app.auth import get_user_by_token
@@ -114,7 +115,13 @@ def cancel_order(order_id: str) -> dict:
 
 
 def create_authenticated_mcp_app():
-    base_app = mcp.streamable_http_app()
+    base_app = mcp.streamable_http_app(
+        stateless_http=True,
+        json_response=True,
+        transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=False,
+        ),
+    )
 
     async def auth_middleware(scope, receive, send):
         if scope["type"] != "http":

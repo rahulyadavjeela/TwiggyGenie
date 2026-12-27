@@ -11,7 +11,6 @@ def _mcp_post(
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream",
-        "Host": "127.0.0.1:8000",
     }
     if token:
         headers["Authorization"] = f"Bearer {token}"

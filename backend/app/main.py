@@ -35,9 +35,34 @@ app.include_router(commerce_router)
 app.include_router(chat_router)
 
 
+@app.middleware("http")
+async def add_correlation_id(request, call_next):
+    import uuid
+    cid = request.headers.get("X-Correlation-ID") or str(uuid.uuid4())
+    response = await call_next(request)
+    response.headers["X-Correlation-ID"] = cid
+    return response
+
+
 @app.get("/health")
 def health():
-    return {"status": "ok", "service": "twiggy-genie"}
+    from app.config import DB_PATH, GEMINI_API_KEY, GROQ_API_KEY
+    from app.db import get_conn
+    conn = get_conn()
+    try:
+        r_count = conn.execute("SELECT COUNT(*) FROM restaurants").fetchone()[0]
+        d_count = conn.execute("SELECT COUNT(*) FROM dishes").fetchone()[0]
+    finally:
+        conn.close()
+    provider = "gemini" if GEMINI_API_KEY else ("groq" if GROQ_API_KEY else "rule-based-fallback")
+    return {
+        "status": "ok",
+        "service": "twiggy-genie",
+        "restaurants": r_count,
+        "dishes": d_count,
+        "agent_mode": provider,
+        "storage": "ephemeral-tmp-sqlite" if DB_PATH.startswith("/tmp") else "persistent-sqlite",
+    }
 
 
 app.mount("/", create_authenticated_mcp_app())
