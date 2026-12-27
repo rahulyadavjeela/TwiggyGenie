@@ -215,3 +215,15 @@ def test_closed_restaurant_and_prompt_injection_safety(client):
     assert "baker street" not in prof["address"].lower()
 
 
+def test_db_cold_start_no_recursion():
+    import app.db as db_mod
+    db_mod._INITIALIZED_PATH = None
+    conn = db_mod.get_conn()
+    try:
+        cnt = conn.execute("SELECT COUNT(*) FROM restaurants").fetchone()[0]
+        assert cnt == 120
+    finally:
+        conn.close()
+
+
+
