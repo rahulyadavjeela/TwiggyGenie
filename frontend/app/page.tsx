@@ -88,6 +88,10 @@ export default function TwiggyGenieDashboard() {
   const [menuDishes, setMenuDishes] = useState<any[]>([]);
   const [onlySafeMenu, setOnlySafeMenu] = useState(false);
   const [orders, setOrders] = useState<any[]>([]);
+  const [orderFilter, setOrderFilter] = useState<"all" | "active" | "delivered" | "cancelled">("all");
+  const [lastPlacedOrder, setLastPlacedOrder] = useState<any>(null);
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [unreadCount, setUnreadCount] = useState(0);
   const [cuisineFilter, setCuisineFilter] = useState("");
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [highValueAck, setHighValueAck] = useState(false);
@@ -129,11 +133,12 @@ export default function TwiggyGenieDashboard() {
 
   const loadAll = async (tok: string) => {
     try {
-      const [prof, c, rests, ords] = await Promise.all([
+      const [prof, c, rests, ords, notifs] = await Promise.all([
         apiFetch<UserProfile>("/api/profile", {}, tok),
         apiFetch<CartState>("/api/cart", {}, tok),
         apiFetch<{ restaurants: any[] }>("/api/restaurants?limit=24", {}, tok),
         apiFetch<{ orders: any[] }>("/api/orders", {}, tok),
+        apiFetch<{ notifications: any[]; unread_count: number }>("/api/notifications", {}, tok).catch(() => ({ notifications: [], unread_count: 0 })),
       ]);
       setUser(prof);
       setEditName(prof.name);
@@ -145,6 +150,8 @@ export default function TwiggyGenieDashboard() {
       setCart(c);
       setRestaurants(rests.restaurants);
       setOrders(ords.orders);
+      setNotifications(notifs.notifications);
+      setUnreadCount(notifs.unread_count);
     } catch (e: any) {
       if (e.message?.toLowerCase().includes("token") && tok !== "demo-token-veg") {
         setStatusMsg("Your previous session expired on serverless restart. Switched back to demo profile.");
@@ -298,8 +305,12 @@ export default function TwiggyGenieDashboard() {
       );
       setPreview(null);
       setHighValueAck(false);
+      setLastPlacedOrder(ord);
       setCart(await apiFetch<CartState>("/api/cart", {}, token));
       setOrders((prev) => [ord, ...prev]);
+      const notifs = await apiFetch<{ notifications: any[]; unread_count: number }>("/api/notifications", {}, token).catch(() => ({ notifications: [], unread_count: 0 }));
+      setNotifications(notifs.notifications);
+      setUnreadCount(notifs.unread_count);
       setActiveTab("orders");
     } catch (e: any) {
       setStatusMsg(e.message);
@@ -680,23 +691,94 @@ export default function TwiggyGenieDashboard() {
 
           {activeTab === "orders" && (
             <div className="bg-[#0d1324] border border-slate-800 rounded-2xl p-5 space-y-4">
-              <div className="flex justify-between items-center">
-                <h2 className="text-lg font-bold">Order Tracking</h2>
-                <button
-                  onClick={() => loadAll(token)}
-                  className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700"
-                >
-                  Refresh Status
-                </button>
+              {lastPlacedOrder && (
+                <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/40 space-y-2">
+                  <div className="flex justify-between items-start">
+                    <div>
+                      <div className="text-emerald-300 font-bold text-base">
+                        Your order has been placed!
+                      </div>
+                      <div className="text-xs text-slate-300 mt-0.5">
+                        Order <strong>{lastPlacedOrder.order_id}</strong> •{" "}
+                        {lastPlacedOrder.restaurant_name} • ₹{lastPlacedOrder.total_amount} (Cash on Delivery)
+                      </div>
+                      <div className="text-[11px] text-slate-400 mt-0.5">
+                        Email notification:{" "}
+                        {lastPlacedOrder.email_status === "sent"
+                          ? "Sent"
+                          : "Not configured (in-app notification recorded)"}
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setLastPlacedOrder(null)}
+                      className="text-xs text-slate-400 hover:text-white underline"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <h2 className="text-lg font-bold">
+                  Order Tracking {unreadCount > 0 ? `(${unreadCount} new)` : ""}
+                </h2>
+                <div className="flex items-center gap-2">
+                  {unreadCount > 0 && (
+                    <button
+                      onClick={async () => {
+                        await apiFetch("/api/notifications/read-all", { method: "POST" }, token);
+                        setUnreadCount(0);
+                      }}
+                      className="text-xs px-3 py-1.5 rounded-lg bg-violet-900/50 hover:bg-violet-800/60 text-violet-200"
+                    >
+                      Mark notifications read
+                    </button>
+                  )}
+                  <button
+                    onClick={() => loadAll(token)}
+                    className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700"
+                  >
+                    Refresh Status
+                  </button>
+                </div>
               </div>
+
+              <div className="flex gap-2 text-xs">
+                {(["all", "active", "delivered", "cancelled"] as const).map((f) => (
+                  <button
+                    key={f}
+                    onClick={() => setOrderFilter(f)}
+                    className={`px-3 py-1 rounded-full capitalize ${
+                      orderFilter === f ? "bg-violet-600 text-white" : "bg-slate-900 text-slate-400"
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+
               {orders.length === 0 ? (
                 <p className="text-sm text-slate-400">
                   No orders placed yet for {user?.name || "this account"}.
                 </p>
               ) : (
                 <div className="space-y-4">
-                  {orders.map((o) => {
+                  {orders
+                    .filter((o) => {
+                      if (orderFilter === "active") return o.status !== "DELIVERED" && o.status !== "CANCELLED";
+                      if (orderFilter === "delivered") return o.status === "DELIVERED";
+                      if (orderFilter === "cancelled") return o.status === "CANCELLED";
+                      return true;
+                    })
+                    .map((o) => {
                     const idx = stages.indexOf(o.status);
+                    const statusLabel =
+                      o.status === "DELIVERED"
+                        ? "Delivered"
+                        : o.status === "CANCELLED"
+                          ? "Cancelled"
+                          : `ETA ${o.eta_minutes} mins`;
                     return (
                       <div
                         key={o.order_id}
@@ -728,7 +810,7 @@ export default function TwiggyGenieDashboard() {
                         )}
                         <div className="flex justify-between items-center text-xs text-slate-400">
                           <span>
-                            Total: ₹{o.total_amount} • ETA {o.eta_minutes} mins
+                            Total: ₹{o.total_amount} • Cash on Delivery • {statusLabel}
                           </span>
                           {o.status !== "CANCELLED" && o.status !== "DELIVERED" && (
                             <button

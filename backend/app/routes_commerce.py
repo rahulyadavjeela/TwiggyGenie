@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
-from app import commerce
+from app import commerce, notifications
 from app.auth import get_current_user
 from app.models import AddToCartRequest, PlaceOrderRequest, UpdateCartRequest
 
@@ -91,9 +91,28 @@ def preview(user: dict = Depends(get_current_user)):
 @router.post("/api/orders")
 def place(req: PlaceOrderRequest, user: dict = Depends(get_current_user)):
     try:
-        return commerce.place_order(user, req.confirmation_id, req.high_value_confirmed)
+        order = commerce.place_order(user, req.confirmation_id, req.high_value_confirmed)
+        notif = notifications.send_order_notification(
+            user,
+            order,
+            "PLACED",
+            f"Your order from {order['restaurant_name']} has been placed (Cash on Delivery).",
+        )
+        return {**order, "email_status": notif["email_status"]}
     except PermissionError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/api/notifications")
+def get_notifications(user: dict = Depends(get_current_user)):
+    items = notifications.list_notifications(user)
+    unread = sum(1 for n in items if not n["is_read"])
+    return {"notifications": items, "unread_count": unread}
+
+
+@router.post("/api/notifications/read-all")
+def read_all_notifications(user: dict = Depends(get_current_user)):
+    return notifications.mark_all_read(user)
 
 
 @router.get("/api/orders")
