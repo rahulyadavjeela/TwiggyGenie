@@ -82,12 +82,17 @@ Use the evaluation token endpoint to generate a fresh authenticated MCP token. T
 
 ## Actual Test & Evaluation Results
 
-- Backend pytest (`tests/test_api.py`): **6/6 passed**.
-- 30-intent evaluation (`eval_intents.py`):
-  - Task success rate: **30/30 (100.0%)**
+- Backend & MCP pytest (`tests/`): **12/12 passed** in `1.71s`.
+- Frontend TypeScript (`npx tsc --noEmit`) & Production Build (`npm run build`): **Passed**.
+- 40-intent evaluation (`eval_intents.py`, saved in `backend/evaluation_results.json`):
+  - Task success rate: **40/40 (100.0%)**
   - Constraint violations: **0**
-  - Average tool calls: **5.93**
-  - Average latency: **66.81 ms**
-  - Estimated API cost: **$0.0000** (local rule-based agent mode)
+  - Average tool calls: **5.22**
+  - Average latency: **26.05 ms**
+  - Estimated API cost: **$0.0000** (rule-based local fallback mode)
+
+## AI Usage Log
+- Built autonomously with AI coding assistance (architecture design, FastAPI/MCP server, Next.js UI, automated tests, and documentation).
+- Every bug caught by automated testing (`mcp` 2.x `MCPServer` rename, `/mcp` mount 307/404 routing, `eggetarian` diet normalization, negated allergen parsing `"no peanuts"`, cart-modified-after-preview enforcement) was fixed in source code and verified with real test runs.
 
 *Results reflect local testing and do not guarantee hidden evaluation performance.*

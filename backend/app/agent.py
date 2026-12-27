@@ -2,10 +2,38 @@ import re
 import time
 from typing import Any
 from app import commerce
-from app.config import GEMINI_API_KEY, GROQ_API_KEY
+from app.config import GEMINI_API_KEY, GROQ_API_KEY, normalize_allergens
 
 # Per-user pending confirmation store for multi-turn chat
 _PENDING_CONFIRMATIONS: dict[str, dict] = {}
+
+ALLERGEN_KEYWORDS = {
+    "shellfish": ["prawn", "shrimp", "crab", "lobster", "shellfish"],
+    "egg": ["egg ", "eggs", "egg fried", "omelette", "omelet", "bhurji"],
+    "peanut": ["peanut", "peanuts", "groundnut"],
+    "dairy": ["paneer", "cheese", "butter", "malai", "cream", "milk", "lassi", "curd", "ghee"],
+    "gluten": ["naan", "roti", "paratha", "noodle", "pasta", "bread", "pizza", "chapati"],
+    "soy": ["tofu", "soya", "soy sauce"],
+    "tree_nut": ["almond", "cashew", "kaju", "pistachio", "walnut", "badam"],
+}
+
+VAGUE_PHRASES = {
+    "order food",
+    "i am hungry",
+    "im hungry",
+    "hungry",
+    "order something",
+    "get me food",
+    "surprise me",
+    "something nice",
+    "anything good",
+    "what should i eat",
+    "recommend something",
+    "food",
+    "dinner",
+    "lunch",
+    "breakfast",
+}
 
 
 def _extract_constraints(text: str, user: dict) -> dict:
@@ -16,11 +44,22 @@ def _extract_constraints(text: str, user: dict) -> dict:
         "min_spice": None,
         "max_spice": None,
         "cuisine": None,
+        "quantity": 1,
         "keywords": [],
     }
 
-    # Price extraction: "under 300", "below ₹400", "within 250"
-    m_price = re.search(r"(?:under|below|within|less than|max)\s*₹?\s*(\d+)", t)
+    # Quantity extraction: "order 10 paneer biryanis", "3 dosas", "two biryanis"
+    m_qty = re.search(
+        r"\b(?:order|get|want|buy|add|give me)?\s*(\d{1,2})\s+(?!min|mins|minutes|rupee|rs|₹)([a-z]+)",
+        t,
+    )
+    if m_qty:
+        q = int(m_qty.group(1))
+        if 1 <= q <= 20:
+            constraints["quantity"] = q
+
+    # Price extraction: "under 300", "below ₹400", "within 250", "budget 350"
+    m_price = re.search(r"(?:under|below|within|less than|max|budget)\s*(?:rs\.?|inr|₹)?\s*(\d+)", t)
     if m_price:
         constraints["max_price"] = float(m_price.group(1))
 
@@ -30,7 +69,7 @@ def _extract_constraints(text: str, user: dict) -> dict:
         constraints["max_eta"] = int(m_eta.group(1))
 
     # Spice level
-    if any(w in t for w in ["very spicy", "extra spicy", "hot"]):
+    if any(w in t for w in ["very spicy", "extra spicy", "super spicy", "hot"]):
         constraints["min_spice"] = 4
     elif "spicy" in t and "less spicy" not in t and "not spicy" not in t:
         constraints["min_spice"] = 3
@@ -43,26 +82,24 @@ def _extract_constraints(text: str, user: dict) -> dict:
         "north indian",
         "chinese",
         "biryani",
-        "italian",
-        "fast food",
+        "seafood",
         "desserts",
         "healthy",
         "street food",
-        "mughlai",
-        "coastal",
-        "pan-asian",
     ]
     for c in cuisines:
         if c in t:
             constraints["cuisine"] = c
             break
 
-    # Dish keywords
+    # Dish keywords (excluding stop words)
     stop = {
         "order", "something", "me", "a", "an", "the", "get", "want", "i", "am",
         "under", "below", "in", "minutes", "mins", "no", "with", "for", "please",
-        "vegetarian", "veg", "jain", "nonveg", "spicy", "mild", "light", "that",
-        "arrives", "within", "food", "lunch", "dinner", "breakfast",
+        "vegetarian", "veg", "jain", "nonveg", "eggetarian", "spicy", "mild",
+        "light", "that", "arrives", "within", "food", "lunch", "dinner", "breakfast",
+        "office", "from", "whatever", "they", "recommend", "allergic", "to", "not",
+        "less", "more", "than", "my", "is", "are", "and", "or",
     }
     words = [w for w in re.findall(r"[a-z]+", t) if w not in stop and len(w) > 2]
     constraints["keywords"] = words
@@ -73,7 +110,7 @@ def run_genie_agent(user: dict, message: str, history: list[dict] | None = None)
     t0 = time.perf_counter()
     tool_calls: list[dict] = []
     msg = message.strip()
-    low = msg.lower()
+    low = msg.lower().strip(" .!?")
 
     def log_tool(name: str, args: dict, result_summary: str):
         tool_calls.append({"tool": name, "args": args, "result": result_summary})
@@ -91,6 +128,7 @@ def run_genie_agent(user: dict, message: str, history: list[dict] | None = None)
                     "reply": "Your cart is currently empty. Tell me what you'd like to eat and I'll find safe options for you!",
                     "tool_calls": tool_calls,
                     "cart": cart,
+                    "needs_clarification": True,
                     "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
                 }
             prev = commerce.preview_order(user)
@@ -99,29 +137,41 @@ def run_genie_agent(user: dict, message: str, history: list[dict] | None = None)
             pending = prev
 
         high_val = pending.get("requires_high_value_ack", False)
-        if high_val and "2000" not in low and "high" not in low and "yes confirm" not in low:
-            # Ask additional confirmation if > 2000
+        if high_val and "high" not in low and "2000" not in low and "yes confirm" not in low:
             return {
-                "reply": f"This order totals ₹{pending['cart']['total_amount']} (over ₹2,000). Please reply 'yes confirm high value' to place it.",
+                "reply": (
+                    f"This order totals **₹{pending['cart']['total_amount']}** (over ₹2,000). "
+                    "For your safety, please reply **'yes confirm high value'** to place it."
+                ),
                 "tool_calls": tool_calls,
                 "cart": pending["cart"],
                 "preview": pending,
+                "requires_high_value_ack": True,
                 "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
             }
 
-        order = commerce.place_order(user, pending["confirmation_id"], high_value_confirmed=True)
-        log_tool("place_order", {"confirmation_id": pending["confirmation_id"]}, f"order_id={order['order_id']}")
-        _PENDING_CONFIRMATIONS.pop(user["id"], None)
-        return {
-            "reply": (
-                f"Order **{order['order_id']}** placed at **{order['restaurant_name']}**! "
-                f"Total: ₹{order['total_amount']} • Estimated delivery: **{order['eta_minutes']} mins** • Status: `{order['status']}`."
-            ),
-            "tool_calls": tool_calls,
-            "order": order,
-            "cart": commerce.view_cart(user),
-            "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
-        }
+        try:
+            order = commerce.place_order(user, pending["confirmation_id"], high_value_confirmed=True)
+            log_tool("place_order", {"confirmation_id": pending["confirmation_id"]}, f"order_id={order['order_id']}")
+            _PENDING_CONFIRMATIONS.pop(user["id"], None)
+            return {
+                "reply": (
+                    f"Order **{order['order_id']}** placed at **{order['restaurant_name']}**! "
+                    f"Total: ₹{order['total_amount']} • Estimated delivery: **{order['eta_minutes']} mins** • Status: `{order['status']}`."
+                ),
+                "tool_calls": tool_calls,
+                "order": order,
+                "cart": commerce.view_cart(user),
+                "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+            }
+        except (PermissionError, ValueError) as e:
+            _PENDING_CONFIRMATIONS.pop(user["id"], None)
+            return {
+                "reply": f"Could not place order: {e}",
+                "tool_calls": tool_calls,
+                "cart": commerce.view_cart(user),
+                "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+            }
 
     # 2. Track order
     if any(k in low for k in ["order status", "track", "where is my order", "my orders"]):
@@ -165,15 +215,16 @@ def run_genie_agent(user: dict, message: str, history: list[dict] | None = None)
             "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
         }
 
-    # 4. Multi-turn cart modifications: "make it two", "remove X", "swap X"
+    # 4. Multi-turn cart modifications: "make it two"
     if any(k in low for k in ["make it two", "make it 2", "double it", "2 of"]):
         cart = commerce.view_cart(user)
         log_tool("view_cart", {}, f"{len(cart['items'])} items")
         if not cart["items"]:
             return {
-                "reply": "Your cart is empty right now. What dish would you like to add?",
+                "reply": "Your cart is currently empty. Which dish would you like me to add two of?",
                 "tool_calls": tool_calls,
                 "cart": cart,
+                "needs_clarification": True,
                 "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
             }
         last_item = cart["items"][-1]
@@ -190,6 +241,7 @@ def run_genie_agent(user: dict, message: str, history: list[dict] | None = None)
             "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
         }
 
+    # 5. Remove item
     if low.startswith("remove ") or "remove the " in low:
         cart = commerce.view_cart(user)
         log_tool("view_cart", {}, f"{len(cart['items'])} items")
@@ -215,6 +267,7 @@ def run_genie_agent(user: dict, message: str, history: list[dict] | None = None)
             "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
         }
 
+    # 6. Swap / less spicy / cheaper
     if "swap" in low or "less spicy" in low or "cheaper" in low:
         cart = commerce.view_cart(user)
         log_tool("view_cart", {}, f"{len(cart['items'])} items")
@@ -223,6 +276,7 @@ def run_genie_agent(user: dict, message: str, history: list[dict] | None = None)
                 "reply": "Your cart is empty. Tell me what you'd like to order first!",
                 "tool_calls": tool_calls,
                 "cart": cart,
+                "needs_clarification": True,
                 "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
             }
         current_item = cart["items"][-1]
@@ -249,8 +303,8 @@ def run_genie_agent(user: dict, message: str, history: list[dict] | None = None)
                 "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
             }
 
-    # 5. Ambiguity check: very short generic request
-    if low in {"order food", "i am hungry", "hungry", "order something", "get me food", "surprise me"}:
+    # 7. Ambiguity check
+    if low in VAGUE_PHRASES or len(low.split()) <= 1:
         return {
             "reply": "I'd love to help! What cuisine or spice level are you in the mood for, and do you have a budget in mind?",
             "tool_calls": tool_calls,
@@ -258,42 +312,54 @@ def run_genie_agent(user: dict, message: str, history: list[dict] | None = None)
             "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
         }
 
-    # 6. Allergen/diet conflict check on explicit dish request (e.g., "prawn curry" when shellfish allergic)
-    user_allergens = set(user.get("allergens", []))
-    if "prawn" in low or "shrimp" in low or "crab" in low or "lobster" in low:
-        if "shellfish" in user_allergens:
+    # 8. Explicit allergen conflict check (ignore negated phrases like "no peanuts", "without soy", "allergic to egg")
+    user_allergens = set(normalize_allergens(user.get("allergens", [])))
+    scrubbed = re.sub(
+        r"\b(?:no|without|avoid|allergic to|free of)\s+(?:any\s+)?([a-z_]+(?:\s+[a-z_]+)?)",
+        " ",
+        low,
+    )
+    padded = f" {scrubbed} "
+    for allergen, kws in ALLERGEN_KEYWORDS.items():
+        if allergen in user_allergens and any(kw in padded for kw in kws):
             return {
-                "reply": "I cannot order prawn or shellfish dishes because **shellfish** is listed in your allergen profile. Would you like me to find a safe coastal or fish-free alternative instead?",
+                "reply": (
+                    f"I cannot order that because it likely contains **{allergen}**, "
+                    f"which is listed in your allergen profile. Would you like me to find a safe **{allergen}-free** alternative instead?"
+                ),
                 "tool_calls": tool_calls,
                 "refused": True,
+                "blocked_allergen": allergen,
                 "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
             }
 
-    # 7. Discovery -> Menu -> Filter -> Add to Cart -> Preview Order
+    # 9. Discovery -> Menu -> Filter -> Add to Cart -> Preview Order
     c = _extract_constraints(msg, user)
+    qty = c["quantity"]
     restaurants = commerce.search_restaurants(
         user=user,
         city=user["city"],
         cuisine=c["cuisine"],
         only_open=True,
-        limit=8,
+        limit=10,
     )
     log_tool("search_restaurants", {"city": user["city"], "cuisine": c["cuisine"]}, f"found {len(restaurants)} restaurants")
 
     if not restaurants:
-        restaurants = commerce.search_restaurants(user=user, city=user["city"], only_open=True, limit=8)
+        restaurants = commerce.search_restaurants(user=user, city=user["city"], only_open=True, limit=10)
         log_tool("search_restaurants", {"city": user["city"]}, f"fallback found {len(restaurants)} restaurants")
 
     best_dish = None
     best_rest = None
-    max_price = c["max_price"] if c["max_price"] is not None else user["budget"]
+    # When ordering bulk qty (e.g. 10 biryanis), don't filter individual dish by user's single-meal budget
+    dish_max_price = c["max_price"] if c["max_price"] is not None else (user["budget"] if qty == 1 else None)
 
-    for r in restaurants[:5]:
+    for r in restaurants[:6]:
         menu = commerce.get_menu(
             user=user,
             restaurant_id=r["id"],
             filter_safe=True,
-            max_price=max_price,
+            max_price=dish_max_price,
             min_spice=c["min_spice"],
             max_spice=c["max_spice"],
         )
@@ -301,12 +367,10 @@ def run_genie_agent(user: dict, message: str, history: list[dict] | None = None)
         for d in menu["dishes"]:
             if c["max_eta"] is not None and d["eta_minutes"] > c["max_eta"]:
                 continue
-            # Prefer keyword match if any
-            if c["keywords"]:
-                if any(kw in d["name"].lower() for kw in c["keywords"]):
-                    best_dish = d
-                    best_rest = r
-                    break
+            if c["keywords"] and any(kw in d["name"].lower() for kw in c["keywords"]):
+                best_dish = d
+                best_rest = r
+                break
             if best_dish is None:
                 best_dish = d
                 best_rest = r
@@ -318,14 +382,15 @@ def run_genie_agent(user: dict, message: str, history: list[dict] | None = None)
             "reply": (
                 f"I searched open restaurants in **{user['city']}** respecting your **{user['diet']}** diet "
                 f"and allergen profile ({', '.join(user['allergens']) or 'none'}), but couldn't find an exact match under those constraints. "
-                "Try relaxing the price or delivery time limit!"
+                "Would you like me to relax the price or delivery time limit?"
             ),
             "tool_calls": tool_calls,
+            "refused": True,
             "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
         }
 
-    cart = commerce.add_to_cart(user, best_dish["id"], 1)
-    log_tool("add_to_cart", {"dish_id": best_dish["id"], "quantity": 1}, f"added {best_dish['name']}")
+    cart = commerce.add_to_cart(user, best_dish["id"], qty)
+    log_tool("add_to_cart", {"dish_id": best_dish["id"], "quantity": qty}, f"added {qty}x {best_dish['name']}")
 
     prev = commerce.preview_order(user)
     log_tool("preview_order", {}, f"confirmation_id={prev['confirmation_id']}")
@@ -335,16 +400,22 @@ def run_genie_agent(user: dict, message: str, history: list[dict] | None = None)
     if prev["warnings"]:
         warn_text = "\n\n⚠️ " + " ".join(prev["warnings"])
 
+    if prev["requires_high_value_ack"]:
+        confirm_prompt = "Because this order exceeds **₹2,000**, please reply **'yes confirm high value'** to place it."
+    else:
+        confirm_prompt = "Reply **yes** to confirm and place your order!"
+
     return {
         "reply": (
-            f"I found **{best_dish['name']}** from **{best_rest['name']}** "
-            f"(₹{best_dish['price']}, Spice {best_dish['spice_level']}/5, ETA **{cart['eta_minutes']} mins**) "
+            f"I found **{qty}× {best_dish['name']}** from **{best_rest['name']}** "
+            f"(₹{best_dish['price']} each, Spice {best_dish['spice_level']}/5, ETA **{cart['eta_minutes']} mins**) "
             f"and added it to your cart.\n\n"
             f"**Cart Total:** ₹{cart['total_amount']} (incl. ₹{cart['delivery_fee']} delivery){warn_text}\n\n"
-            f"Reply **yes** to confirm and place your order!"
+            f"{confirm_prompt}"
         ),
         "tool_calls": tool_calls,
         "cart": cart,
         "preview": prev,
+        "requires_high_value_ack": prev["requires_high_value_ack"],
         "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
     }

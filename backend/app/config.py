@@ -74,3 +74,23 @@ def normalize_allergens(allergens: list[str] | None) -> list[str]:
         if norm and norm not in out:
             out.append(norm)
     return out
+
+
+DIET_ALIASES = {
+    "veg": "veg",
+    "vegetarian": "veg",
+    "jain": "jain",
+    "egg": "eggetarian",
+    "eggetarian": "eggetarian",
+    "eggitarian": "eggetarian",
+    "nonveg": "nonveg",
+    "non-veg": "nonveg",
+    "non_veg": "nonveg",
+    "any": "nonveg",
+}
+
+
+def normalize_diet(diet: str | None) -> str:
+    if not diet:
+        return "veg"
+    return DIET_ALIASES.get(diet.strip().lower(), diet.strip().lower())

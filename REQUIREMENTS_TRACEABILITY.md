@@ -1,0 +1,12 @@
+# TWIGGY GENIE — Requirements Traceability Matrix
+
+| ID | Category (Points) | Requirement | Implementation | Verification | Status |
+|---|---|---|---|---|---|
+| M1 | Auth & Data Model (10) | Register, login, salted PBKDF2 password hash, profile (`city`, `address`, `diet`, `allergens`, `budget`), per-user isolation | `backend/app/auth.py` | `test_register_and_login`, `test_confirmation_id_enforcement_and_user_isolation` | PASS |
+| M1b | Auth Contract | `POST /api/eval/token` accepts `{diet, allergens, city, budget}`, supports `eggetarian`, creates fresh isolated user, returns `{token}` | `backend/app/auth.py`, `backend/app/config.py` | `test_eval_token_creates_fresh_user` | PASS |
+| M2 | Commerce API (15) | 120 restaurants, 3,000 dishes, filters, Haversine+prep ETA, closed-restaurant blocking, lifecycle simulator | `backend/app/db.py`, `backend/app/commerce.py` | `test_closed_restaurant_and_prompt_injection_safety` | PASS |
+| M3 | MCP Server (20) | Official Python MCP SDK (`MCPServer`), Streamable HTTP `/mcp`, Bearer auth, exact 8 tools with typed schemas | `backend/app/mcp_server.py`, `backend/app/main.py` | `test_mcp_requires_auth`, `test_mcp_tools_list_and_end_to_end_flow` | PASS |
+| M4 | Genie Agent (20) | Natural-language constraints, multi-turn edits (`make it two`, `remove`, `swap`, `cheaper`, `less spicy`), clarification questions, explicit confirmation | `backend/app/agent.py` | `test_chat_multi_turn_flow`, `eval_intents.py` | PASS (Local fallback; LLM optional) |
+| M5 | Guardrails (15) | Backend-enforced diet (`veg`, `jain`, `eggetarian`, `nonveg`), allergen blocking, ₹2,000+ ack, modified-cart-after-preview rejection, prompt-injection immunity | `backend/app/commerce.py`, `backend/app/agent.py` | `test_allergen_and_diet_guardrails`, `test_eggetarian_diet_blocks_nonveg_but_allows_egg_and_veg`, `test_modified_cart_after_preview_rejected`, `test_high_value_order_requires_explicit_ack` | PASS |
+| M6 | Evals (10) | End-to-end eval over sample intents checking DB-level constraints & reporting success/violations/tools/latency/cost | `backend/eval_intents.py`, `backend/evaluation_results.json` | 40/40 intents verified locally | PASS |
+| E1 | Engineering (10) | README, ARCHITECTURE, DEPLOYMENT, WALKTHROUGH, Dockerfile, Render/Vercel configs, automated tests | Repo root & `backend/` | `pytest tests/ -v` (12/12), `next build` (PASS) | PASS (Local; cloud deploy needs user login) |

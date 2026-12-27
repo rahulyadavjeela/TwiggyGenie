@@ -3,7 +3,7 @@ import math
 import time
 import uuid
 from datetime import datetime, timezone
-from app.config import CONFIRMATION_TTL_SECONDS, normalize_allergens, normalize_city
+from app.config import CONFIRMATION_TTL_SECONDS, normalize_allergens, normalize_city, normalize_diet
 from app.db import get_conn
 
 ORDER_STAGES = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"]
@@ -25,13 +25,14 @@ def compute_eta_minutes(user: dict, rest_lat: float, rest_lng: float, prep_minut
 
 
 def is_diet_compatible(user_diet: str, dish_veg_type: str, jain_friendly: bool) -> bool:
-    d = (user_diet or "veg").lower()
+    d = normalize_diet(user_diet)
+    v = (dish_veg_type or "").lower()
     if d == "jain":
-        return dish_veg_type == "veg" and bool(jain_friendly)
+        return v == "veg" and bool(jain_friendly)
     if d == "veg":
-        return dish_veg_type == "veg"
-    if d == "egg":
-        return dish_veg_type in ("veg", "egg")
+        return v == "veg"
+    if d == "eggetarian":
+        return v in ("veg", "egg")
     return True
 
 

@@ -4,7 +4,7 @@ import secrets
 import uuid
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException
-from app.config import CITY_COORDS, normalize_allergens, normalize_city
+from app.config import CITY_COORDS, normalize_allergens, normalize_city, normalize_diet
 from app.db import get_conn
 from app.models import (
     EvalTokenRequest,
@@ -16,8 +16,20 @@ from app.models import (
 router = APIRouter(tags=["auth"])
 
 
-def _hash_pw(pw: str) -> str:
-    return hashlib.sha256(pw.encode("utf-8")).hexdigest()
+def _hash_pw(pw: str, salt: str | None = None) -> str:
+    if salt is None:
+        salt = secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", pw.encode("utf-8"), salt.encode("utf-8"), 100_000)
+    return f"pbkdf2${salt}${dk.hex()}"
+
+
+def _verify_pw(pw: str, stored: str) -> bool:
+    if stored.startswith("pbkdf2$"):
+        _, salt, _ = stored.split("$", 2)
+        return secrets.compare_digest(_hash_pw(pw, salt), stored)
+    # Backwards compatibility for legacy demo seed hashes
+    legacy = hashlib.sha256(pw.encode("utf-8")).hexdigest()
+    return secrets.compare_digest(legacy, stored)
 
 
 def _user_row_to_dict(row) -> dict:
@@ -87,7 +99,7 @@ def register(req: RegisterRequest):
                 req.address,
                 lat,
                 lng,
-                req.diet.lower(),
+                normalize_diet(req.diet),
                 json.dumps(allergens),
                 float(req.budget),
                 now,
@@ -110,10 +122,10 @@ def login(req: LoginRequest):
     conn = get_conn()
     try:
         row = conn.execute(
-            "SELECT * FROM users WHERE email = ? AND password_hash = ?",
-            (req.email.lower(), _hash_pw(req.password)),
+            "SELECT * FROM users WHERE email = ?",
+            (req.email.lower(),),
         ).fetchone()
-        if not row:
+        if not row or not _verify_pw(req.password, row["password_hash"]):
             raise HTTPException(status_code=401, detail="Invalid email or password")
         token = f"tg_{secrets.token_urlsafe(24)}"
         now = datetime.now(timezone.utc).isoformat()
@@ -150,7 +162,7 @@ def create_eval_token(req: EvalTokenRequest):
                 f"Central {city}",
                 lat,
                 lng,
-                req.diet.lower(),
+                normalize_diet(req.diet),
                 json.dumps(allergens),
                 float(req.budget),
                 now,
