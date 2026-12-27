@@ -4,11 +4,29 @@ from pathlib import Path
 from app.config import DB_PATH, DATA_DIR, CITY_COORDS
 
 
+_INITIALIZED_PATH: str | None = None
+
+
 def get_conn() -> sqlite3.Connection:
-    Path(DB_PATH).parent.mkdir(parents=True, exist_ok=True)
+    global _INITIALIZED_PATH
+    db_file = Path(DB_PATH)
+    db_file.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    if _INITIALIZED_PATH != DB_PATH:
+        has_rest = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='restaurants'"
+        ).fetchone()
+        if not has_rest:
+            conn.close()
+            init_db()
+            _INITIALIZED_PATH = DB_PATH
+            conn = sqlite3.connect(DB_PATH, check_same_thread=False)
+            conn.row_factory = sqlite3.Row
+            conn.execute("PRAGMA foreign_keys = ON")
+        else:
+            _INITIALIZED_PATH = DB_PATH
     return conn
 
 
