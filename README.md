@@ -1,98 +1,90 @@
-# TWIGGY GENIE — Your AI Food Ordering Assistant
+# TWIGGY GENIE — AI-Powered Food Ordering via MCP
 
-An AI-powered food ordering MVP built for **India AI Open Round 2**, integrating:
-1. **Twiggy Commerce API** (FastAPI + SQLite, 120 restaurants & 3,000 dishes).
-2. **Twiggy MCP Server** (`/mcp` over Streamable HTTP using the official Python MCP SDK).
-3. **Genie AI Web Application** (Next.js + TypeScript + Tailwind CSS).
+An AI-powered food ordering platform built for **India AI Open Round 2**, connecting AI assistants and a web chat interface to Twiggy's 120 restaurants and 3,000 dishes over the **Model Context Protocol (MCP)**.
 
-## Features
-- Natural-language food ordering with multi-turn cart edits (`Make it two`, `Remove ...`, `Show my order status`).
-- Strict backend guardrails: dietary restrictions (`veg`, `jain`, `egg`, `nonveg`), allergen blocking, closed-restaurant rejection, budget warnings, and ₹2,000+ high-value confirmation.
-- Short-lived, single-use, user-owned `confirmation_id` enforcement before `place_order`.
-- Live order lifecycle progression: `PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED`.
+## Live Production URLs
+- **Web App (Frontend)**: https://twiggygenie-eta.vercel.app
+- **Health Check**: https://twiggygenie-eta.vercel.app/health
+- **Evaluation Token API**: https://twiggygenie-eta.vercel.app/api/eval/token
+- **Public MCP Endpoint (Streamable HTTP)**: https://twiggygenie-eta.vercel.app/mcp
+- **GitHub Repository**: https://github.com/rahulyadavjeela/TwiggyGenie
 
-## Installation & Running Locally
+## Exact 8 MCP Tools
+1. `search_restaurants`
+2. `get_menu`
+3. `add_to_cart`
+4. `view_cart`
+5. `preview_order` (returns single-use, user-bound, expiring `confirmation_id`)
+6. `place_order` (requires valid `confirmation_id`; validates cart snapshot & ₹2,000+ ack)
+7. `track_order`
+8. `cancel_order`
 
-### 1. Backend (FastAPI + MCP)
+## PowerShell Example: Get Evaluation Token & Call MCP
+```powershell
+$token = (Invoke-RestMethod -Method Post `
+  -Uri "https://twiggygenie-eta.vercel.app/api/eval/token" `
+  -ContentType "application/json" `
+  -Body '{"diet":"veg","allergens":["peanuts"],"city":"Bangalore","budget":500}').token
 
-Open a terminal:
+$headers = @{
+  "Authorization" = "Bearer $token"
+  "Content-Type"  = "application/json"
+  "Accept"        = "application/json, text/event-stream"
+}
 
+Invoke-RestMethod -Method Post `
+  -Uri "https://twiggygenie-eta.vercel.app/mcp" `
+  -Headers $headers `
+  -Body '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+```
+
+*(Note: Opening `/mcp` directly in a browser without a Bearer token returns `{"error":"Missing or invalid Bearer token"}` — this is expected security behavior.)*
+
+## Local Setup
+
+### Backend (FastAPI + MCP)
 ```bash
 cd backend
 pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-Backend runs at: `http://localhost:8000`
-
-### 2. Frontend (Next.js)
-
-Open a second terminal:
-
+### Frontend (Next.js)
 ```bash
 cd frontend
+cp .env.local.example .env.local
 npm install
-```
-
-Copy `.env.local.example` to `.env.local` and configure the backend API URL.
-
-Then run:
-
-```bash
 npm run dev
 ```
 
-Frontend runs at: `http://localhost:3000`
+## Demo Logins (Seeded)
+- `veg@twiggy.ai` / `demo123` (Bengaluru, Veg, Peanut allergy)
+- `jain@twiggy.ai` / `demo123` (Mumbai, Jain)
+- `nonveg@twiggy.ai` / `demo123` (Hyderabad, Non-Veg, Shellfish allergy)
 
 ## Environment Variables
+See [.env.example](.env.example) and [frontend/.env.local.example](frontend/.env.local.example). No real secrets are committed.
 
-See `.env.example` and `frontend/.env.local.example` for configuration.
-
-## Evaluation Token Endpoint
-
-```bash
-curl -X POST http://localhost:8000/api/eval/token \
-  -H "Content-Type: application/json" \
-  -d '{"diet":"veg","allergens":["peanuts"],"city":"Bangalore","budget":500}'
-```
-
-## Connecting to MCP Inspector
-
-- Transport: **Streamable HTTP**
-- URL: `http://localhost:8000/mcp` (or your deployed HTTPS backend URL followed by `/mcp`)
-- Header: `Authorization: Bearer <token>`
-
-Available tools:
-- `search_restaurants`
-- `get_menu`
-- `add_to_cart`
-- `view_cart`
-- `preview_order`
-- `place_order`
-- `track_order`
-- `cancel_order`
-
-## Demo Logins
-
-- `veg@twiggy.ai` / `demo123`
-- `jain@twiggy.ai` / `demo123`
-- `nonveg@twiggy.ai` / `demo123`
-
-Use the evaluation token endpoint to generate a fresh authenticated MCP token. The demo tokens listed here must only be used if they are actually configured and verified in the application.
-
-## Actual Test & Evaluation Results
-
-- Backend & MCP pytest (`tests/`): **12/12 passed** in `1.71s`.
-- Frontend TypeScript (`npx tsc --noEmit`) & Production Build (`npm run build`): **Passed**.
-- 40-intent evaluation (`eval_intents.py`, saved in `backend/evaluation_results.json`):
+## Actual Verification & Evaluation Results
+- **Live Remote Verification (`python backend/verify_remote.py`)**:
+  - Frontend `/`: HTTP **200**
+  - Health `/health`: HTTP **200** (`120` restaurants, `3000` dishes)
+  - Evaluation Token `/api/eval/token`: HTTP **200**
+  - MCP `initialize` & `tools/list`: HTTP **200** (exact **8** tools)
+  - Guardrails verified live: non-veg trap `D0002` rejected, invalid & reused `confirmation_id` rejected, valid order placed (`ORD-2923A1F0`), tracked, and cancelled.
+- **Backend & MCP pytest (`backend/tests/`)**: **12/12 passed** (`4.68s`).
+- **Frontend TypeScript (`npx tsc --noEmit`) & Build (`npm run build`)**: **Passed**.
+- **40-Intent Evaluation (`backend/evaluation_results.json`)**:
   - Task success rate: **40/40 (100.0%)**
   - Constraint violations: **0**
   - Average tool calls: **5.22**
   - Average latency: **26.05 ms**
-  - Estimated API cost: **$0.0000** (rule-based local fallback mode)
+  - Estimated API cost: **$0.0000** (`rule-based-fallback` mode)
+
+## Known Limitations
+- **Database on Vercel Hobby**: Uses `/tmp/twiggy_genie.db` (`storage: ephemeral-tmp-sqlite`). All 120 restaurants and 3,000 dishes auto-seed on cold start, but newly created users/orders can reset across cold starts. See [render.yaml](render.yaml) for persistent-disk deployment.
+- **Agent Mode**: Runs in deterministic `rule-based-fallback` mode unless `GEMINI_API_KEY` or `GROQ_API_KEY` is configured on the server.
 
 ## AI Usage Log
-- Built autonomously with AI coding assistance (architecture design, FastAPI/MCP server, Next.js UI, automated tests, and documentation).
-- Every bug caught by automated testing (`mcp` 2.x `MCPServer` rename, `/mcp` mount 307/404 routing, `eggetarian` diet normalization, negated allergen parsing `"no peanuts"`, cart-modified-after-preview enforcement) was fixed in source code and verified with real test runs.
-
-*Results reflect local testing and do not guarantee hidden evaluation performance.*
+- Built with AI coding assistance for scaffolding, backend/MCP/frontend implementation, automated tests, and documentation.
+- Key bugs caught and fixed through testing: `mcp` 2.x `MCPServer` API rename, Starlette `/mcp` mount 307/404 redirect, Vercel MCP `421 Invalid Host header` (fixed with `stateless_http=True`, `json_response=True`, and `enable_dns_rebinding_protection=False`), `eggetarian` diet normalization, and negated allergen phrase scrubbing (`"no peanuts"`).
