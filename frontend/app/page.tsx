@@ -73,7 +73,7 @@ export default function TwiggyGenieDashboard() {
   const [messages, setMessages] = useState<ChatMessage[]>([
     {
       role: "assistant",
-      text: "Hi! I'm **Twiggy Genie**, your AI Food Ordering Assistant. Tell me what you're craving, your budget, spice preference, or delivery time — I'll respect your diet & allergen guardrails automatically.",
+      text: "Hi! I'm Twiggy Genie, your AI Food Ordering Assistant. Tell me what you're craving, your budget, spice preference, or delivery time — I'll respect your diet & allergen guardrails automatically.",
     },
   ]);
   const [chatInput, setChatInput] = useState("");
@@ -154,7 +154,7 @@ export default function TwiggyGenieDashboard() {
       setUnreadCount(notifs.unread_count);
     } catch (e: any) {
       if (e.message?.toLowerCase().includes("token") && tok !== "demo-token-veg") {
-        setStatusMsg("Your previous session expired on serverless restart. Switched back to demo profile.");
+        setStatusMsg("Your previous session expired after a server restart. Switched back to demo profile.");
         switchSession("demo-token-veg", true);
         return;
       }
@@ -191,12 +191,10 @@ export default function TwiggyGenieDashboard() {
         const tagged = res.tool_calls.map((t: ToolCallLog) => ({ ...t, status: "ok" as const }));
         setToolLogs((prev) => [...tagged, ...prev].slice(0, 30));
       }
-      // Always sync cart directly from backend response or re-fetch
       if (res.cart) {
         setCart(res.cart);
       } else {
-        const freshCart = await apiFetch<CartState>("/api/cart", {}, token);
-        setCart(freshCart);
+        setCart(await apiFetch<CartState>("/api/cart", {}, token));
       }
       if (res.preview) {
         setPreview(res.preview);
@@ -205,6 +203,7 @@ export default function TwiggyGenieDashboard() {
       if (res.order) {
         setPreview(null);
         setHighValueAck(false);
+        setLastPlacedOrder(res.order);
         const ords = await apiFetch<{ orders: any[] }>("/api/orders", {}, token);
         setOrders(ords.orders);
       }
@@ -393,38 +392,43 @@ export default function TwiggyGenieDashboard() {
   };
 
   const stages = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
+  const totalCartItems = cart?.items?.reduce((s, i) => s + i.quantity, 0) || 0;
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-white flex flex-col md:flex-row font-sans">
-      {/* Sidebar */}
-      <aside className="w-full md:w-64 bg-[#0d1324] border-r border-slate-800/80 p-5 flex flex-col justify-between">
-        <div>
-          <div className="mb-7">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-violet-600/20 border border-violet-500/40 text-violet-300 text-[10px] font-bold tracking-widest uppercase mb-2">
-              MCP • Guardrailed AI
+    <div className="min-h-screen bg-[#f8f5f2] text-[#1c1c1c] font-sans">
+      {/* Top Swiggy-inspired Navigation Header */}
+      <header className="sticky top-0 z-30 bg-white border-b border-orange-100 shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 md:px-6 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#fc8019] to-[#ff5200] flex items-center justify-center text-white font-black text-lg shadow-sm">
+              T
             </div>
-            <h1 className="text-2xl font-extrabold tracking-tight bg-gradient-to-r from-white via-violet-200 to-purple-400 bg-clip-text text-transparent">
-              TWIGGY GENIE
-            </h1>
-            <p className="text-xs text-slate-400 mt-1">Your AI Food Ordering Assistant</p>
+            <div>
+              <div className="text-lg font-extrabold tracking-tight leading-none text-[#1c1c1c]">
+                Twiggy <span className="text-[#fc8019]">Genie</span>
+              </div>
+              <div className="text-[11px] text-neutral-500">
+                {user ? `${user.city} • ${user.diet.toUpperCase()}` : "AI Food Ordering"}
+              </div>
+            </div>
           </div>
 
-          <nav className="space-y-1.5">
+          <nav className="hidden md:flex items-center gap-1.5">
             {(
               [
-                ["chat", "Genie Chat"],
+                ["chat", "Genie AI"],
                 ["discover", "Discover & Menus"],
-                ["orders", `Orders (${orders.length})`],
-                ["profile", "Profile & Security"],
+                ["orders", `Orders${unreadCount > 0 ? ` (${unreadCount})` : orders.length ? ` (${orders.length})` : ""}`],
+                ["profile", "Profile"],
               ] as [Tab, string][]
             ).map(([id, label]) => (
               <button
                 key={id}
                 onClick={() => setActiveTab(id)}
-                className={`w-full text-left px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${
+                className={`px-4 py-2 rounded-full text-sm font-semibold transition ${
                   activeTab === id
-                    ? "bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-lg shadow-violet-900/30"
-                    : "text-slate-300 hover:bg-slate-800/60"
+                    ? "bg-[#fc8019] text-white shadow-sm"
+                    : "text-neutral-700 hover:bg-orange-50 hover:text-[#fc8019]"
                 }`}
               >
                 {label}
@@ -432,24 +436,81 @@ export default function TwiggyGenieDashboard() {
             ))}
           </nav>
 
-          {/* Demo User Switcher */}
-          <div className="mt-7 pt-5 border-t border-slate-800">
-            <p className="text-[11px] uppercase tracking-wider text-slate-400 mb-2">
-              Verified Demo Profiles
-            </p>
-            <div className="space-y-1.5">
+          <div className="flex items-center gap-2">
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-50 border border-orange-200 text-xs font-semibold text-[#d95d00]">
+              Cart: {totalCartItems} {totalCartItems === 1 ? "item" : "items"}
+            </span>
+          </div>
+        </div>
+
+        {/* Mobile Nav */}
+        <div className="md:hidden flex border-t border-orange-100 bg-white overflow-x-auto">
+          {(
+            [
+              ["chat", "Genie AI"],
+              ["discover", "Discover"],
+              ["orders", `Orders (${orders.length})`],
+              ["profile", "Profile"],
+            ] as [Tab, string][]
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setActiveTab(id)}
+              className={`flex-1 py-2.5 text-xs font-semibold whitespace-nowrap px-3 ${
+                activeTab === id
+                  ? "text-[#fc8019] border-b-2 border-[#fc8019]"
+                  : "text-neutral-500"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </header>
+
+      {/* Main Content Grid */}
+      <main className="max-w-7xl mx-auto p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {statusMsg && (
+          <div className="lg:col-span-12 bg-amber-50 border border-amber-300 text-amber-900 px-4 py-3 rounded-2xl text-sm flex justify-between items-center shadow-sm">
+            <span>{statusMsg}</span>
+            <button onClick={() => setStatusMsg(null)} className="text-xs font-semibold underline ml-4">
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {/* Left 8 columns */}
+        <section className="lg:col-span-8 flex flex-col gap-5">
+          {/* Welcome Strip + Demo Profile Switcher */}
+          <div className="bg-white rounded-2xl p-4 border border-neutral-200/80 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="text-xs font-semibold text-[#fc8019] uppercase tracking-wider">
+                Active Safety Profile
+              </div>
+              <div className="text-base font-bold text-[#1c1c1c]">
+                {user ? `${user.name} — ${user.city}` : "Loading profile..."}
+              </div>
+              <div className="text-xs text-neutral-500">
+                {user
+                  ? `${user.diet.toUpperCase()} • Budget ₹${user.budget} • Allergens: ${
+                      user.allergens.length ? user.allergens.join(", ") : "None"
+                    }`
+                  : ""}
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
               {[
-                ["demo-token-veg", "Aarav (Veg • No Peanut)"],
-                ["demo-token-jain", "Diya (Jain • Mumbai)"],
-                ["demo-token-nonveg", "Rohan (Non-Veg • Hyd)"],
+                ["demo-token-veg", "Aarav (Veg)"],
+                ["demo-token-jain", "Diya (Jain)"],
+                ["demo-token-nonveg", "Rohan (Non-Veg)"],
               ].map(([tok, label]) => (
                 <button
                   key={tok}
                   onClick={() => switchSession(tok, true)}
-                  className={`w-full text-left px-3 py-1.5 rounded-lg text-xs transition ${
+                  className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition ${
                     token === tok
-                      ? "bg-violet-500/20 border border-violet-500/50 text-violet-200"
-                      : "bg-slate-900/60 text-slate-400 hover:text-white"
+                      ? "bg-[#fc8019] text-white border-[#fc8019]"
+                      : "bg-white text-neutral-700 border-neutral-200 hover:border-orange-300"
                   }`}
                 >
                   {label}
@@ -457,45 +518,18 @@ export default function TwiggyGenieDashboard() {
               ))}
             </div>
           </div>
-        </div>
 
-        {user && (
-          <div className="mt-6 p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-xs space-y-1">
-            <div className="font-semibold text-violet-200">{user.name}</div>
-            <div className="text-slate-400">
-              {user.city} • {user.diet.toUpperCase()} • ₹{user.budget}
-            </div>
-            <div className="text-slate-500">
-              Allergens: {user.allergens.length ? user.allergens.join(", ") : "None"}
-            </div>
-          </div>
-        )}
-      </aside>
-
-      {/* Main Content */}
-      <main className="flex-1 p-4 md:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5 overflow-y-auto">
-        {statusMsg && (
-          <div className="lg:col-span-12 bg-amber-500/15 border border-amber-500/40 text-amber-200 px-4 py-2.5 rounded-xl text-sm flex justify-between items-center">
-            <span>{statusMsg}</span>
-            <button onClick={() => setStatusMsg(null)} className="text-xs underline">
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {/* Primary Panel */}
-        <section className="lg:col-span-8 flex flex-col gap-5">
           {activeTab === "chat" && (
-            <div className="bg-[#0d1324] border border-slate-800 rounded-2xl p-5 flex flex-col h-[78vh]">
-              <div className="flex items-center justify-between mb-4">
+            <div className="bg-white border border-neutral-200/80 rounded-2xl p-5 shadow-sm flex flex-col h-[70vh]">
+              <div className="flex items-center justify-between mb-3 pb-3 border-b border-neutral-100">
                 <div>
-                  <h2 className="text-lg font-bold">Genie AI Concierge</h2>
-                  <p className="text-xs text-slate-400">
-                    Natural-language ordering backed by MCP tools & strict backend guardrails
+                  <h2 className="text-lg font-extrabold text-[#1c1c1c]">Genie AI Assistant</h2>
+                  <p className="text-xs text-neutral-500">
+                    Natural-language ordering backed by 8 MCP tools & strict backend guardrails
                   </p>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-xs border border-emerald-500/30">
-                  Guardrails Active
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-semibold border border-emerald-200">
+                  MCP Ready
                 </span>
               </div>
 
@@ -509,7 +543,7 @@ export default function TwiggyGenieDashboard() {
                   <button
                     key={q}
                     onClick={() => sendChat(q)}
-                    className="text-xs px-3 py-1.5 rounded-full bg-slate-900 hover:bg-violet-900/50 border border-slate-700 hover:border-violet-500/50 text-violet-200 transition"
+                    className="text-xs px-3 py-1.5 rounded-full bg-orange-50 hover:bg-orange-100 border border-orange-200 text-[#c95300] font-medium transition"
                   >
                     {q}
                   </button>
@@ -522,20 +556,20 @@ export default function TwiggyGenieDashboard() {
                     key={idx}
                     className={`p-3.5 rounded-2xl max-w-[88%] text-sm leading-relaxed ${
                       m.role === "user"
-                        ? "ml-auto bg-gradient-to-r from-violet-600 to-purple-600 text-white"
-                        : "bg-slate-900/90 border border-slate-800 text-slate-100"
+                        ? "ml-auto bg-[#fc8019] text-white shadow-sm"
+                        : "bg-[#f8f5f2] border border-neutral-200 text-[#1c1c1c]"
                     }`}
                   >
                     <div className="whitespace-pre-wrap">{m.text}</div>
                     {m.latencyMs !== undefined && (
-                      <div className="text-[10px] text-slate-400 mt-1.5">
+                      <div className="text-[10px] text-neutral-500 mt-1.5">
                         {m.toolCalls?.length || 0} tool calls • {m.latencyMs} ms
                       </div>
                     )}
                   </div>
                 ))}
                 {chatLoading && (
-                  <div className="p-3 rounded-2xl bg-slate-900/70 border border-slate-800 text-xs text-violet-300 animate-pulse w-52">
+                  <div className="p-3 rounded-2xl bg-orange-50 border border-orange-200 text-xs text-[#c95300] animate-pulse w-52">
                     Genie is searching menus...
                   </div>
                 )}
@@ -552,12 +586,12 @@ export default function TwiggyGenieDashboard() {
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
                   placeholder="Ask Genie: e.g. 'Spicy South Indian under ₹300' or 'yes'..."
-                  className="flex-1 bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-violet-500"
+                  className="flex-1 bg-[#f8f5f2] border border-neutral-300 rounded-xl px-4 py-2.5 text-sm text-[#1c1c1c] focus:outline-none focus:border-[#fc8019] focus:bg-white"
                 />
                 <button
                   type="submit"
                   disabled={chatLoading}
-                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 font-semibold text-sm hover:opacity-90 disabled:opacity-50"
+                  className="px-6 py-2.5 rounded-xl bg-[#fc8019] hover:bg-[#e86f0c] text-white font-bold text-sm shadow-sm disabled:opacity-50 transition"
                 >
                   Send
                 </button>
@@ -566,25 +600,17 @@ export default function TwiggyGenieDashboard() {
           )}
 
           {activeTab === "discover" && (
-            <div className="bg-[#0d1324] border border-slate-800 rounded-2xl p-5 space-y-4">
+            <div className="bg-white border border-neutral-200/80 rounded-2xl p-5 shadow-sm space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-bold">
-                    Restaurants in {user?.city || "Bengaluru"}
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Active profile: {user?.diet.toUpperCase()} • Allergens:{" "}
-                    {user?.allergens.length ? user.allergens.join(", ") : "None"}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    value={cuisineFilter}
-                    onChange={(e) => setCuisineFilter(e.target.value)}
-                    placeholder="Search name or cuisine..."
-                    className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-sm"
-                  />
-                </div>
+                <h2 className="text-lg font-extrabold">
+                  Restaurants in {user?.city || "Bengaluru"}
+                </h2>
+                <input
+                  value={cuisineFilter}
+                  onChange={(e) => setCuisineFilter(e.target.value)}
+                  placeholder="Search restaurant or cuisine..."
+                  className="bg-[#f8f5f2] border border-neutral-300 rounded-xl px-3.5 py-2 text-sm focus:outline-none focus:border-[#fc8019]"
+                />
               </div>
 
               {selectedRest ? (
@@ -592,11 +618,11 @@ export default function TwiggyGenieDashboard() {
                   <div className="flex items-center justify-between mb-3">
                     <button
                       onClick={() => setSelectedRest(null)}
-                      className="text-xs text-violet-300 underline"
+                      className="text-xs font-semibold text-[#fc8019] hover:underline"
                     >
                       ← Back to all restaurants
                     </button>
-                    <label className="flex items-center gap-1.5 text-xs text-slate-300 cursor-pointer">
+                    <label className="flex items-center gap-1.5 text-xs text-neutral-700 cursor-pointer">
                       <input
                         type="checkbox"
                         checked={onlySafeMenu}
@@ -612,29 +638,42 @@ export default function TwiggyGenieDashboard() {
                       Show only safe dishes
                     </label>
                   </div>
-                  <h3 className="text-base font-bold mb-3">
-                    {selectedRest.name} — Menu ({selectedRest.cuisine})
+                  <h3 className="text-base font-extrabold mb-3">
+                    {selectedRest.name} — {selectedRest.cuisine}
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {menuDishes.map((d) => (
                       <div
                         key={d.id}
-                        className="p-3.5 rounded-xl bg-slate-900/80 border border-slate-800 flex flex-col justify-between"
+                        className="p-4 rounded-xl bg-white border border-neutral-200 hover:border-orange-300 flex flex-col justify-between transition shadow-sm"
                       >
                         <div>
                           <div className="flex justify-between items-start gap-2">
-                            <span className="font-semibold text-sm">{d.name}</span>
-                            <span className="text-sm font-bold text-violet-300">
+                            <span className="font-bold text-sm text-[#1c1c1c]">{d.name}</span>
+                            <span className="text-sm font-extrabold text-[#1c1c1c]">
                               ₹{d.price}
                             </span>
                           </div>
-                          <div className="text-xs text-slate-400 mt-1">
-                            {d.veg_type.toUpperCase()}
-                            {d.jain_friendly ? " • JAIN" : ""} • Spice {d.spice_level}/5 • ETA{" "}
-                            {d.eta_minutes}m • ★ {d.rating}
+                          <div className="flex items-center gap-2 mt-1.5 text-xs text-neutral-600">
+                            <span
+                              className={`inline-block w-2.5 h-2.5 rounded-full ${
+                                d.veg_type === "veg"
+                                  ? "bg-emerald-600"
+                                  : d.veg_type === "egg"
+                                    ? "bg-amber-500"
+                                    : "bg-rose-600"
+                              }`}
+                            />
+                            <span>{d.veg_type.toUpperCase()}</span>
+                            {d.jain_friendly && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 text-[10px] font-bold">
+                                JAIN
+                              </span>
+                            )}
+                            <span>• Spice {d.spice_level}/5 • ETA {d.eta_minutes}m • ★ {d.rating}</span>
                           </div>
                           {d.allergens.length > 0 && (
-                            <div className="text-[11px] text-amber-300 mt-1">
+                            <div className="text-[11px] text-amber-700 mt-1.5">
                               Allergens: {d.allergens.join(", ")}
                             </div>
                           )}
@@ -642,20 +681,20 @@ export default function TwiggyGenieDashboard() {
                         <button
                           onClick={() => addToCart(d.id)}
                           disabled={!d.is_safe_for_user}
-                          className={`mt-3 w-full py-1.5 rounded-lg text-xs font-semibold transition ${
+                          className={`mt-3 w-full py-2 rounded-lg text-xs font-extrabold uppercase tracking-wide transition ${
                             d.is_safe_for_user
-                              ? "bg-violet-600 hover:bg-violet-500 text-white"
-                              : "bg-slate-800 text-slate-500 cursor-not-allowed"
+                              ? "bg-white border-2 border-[#fc8019] text-[#fc8019] hover:bg-[#fc8019] hover:text-white"
+                              : "bg-neutral-100 text-neutral-400 cursor-not-allowed"
                           }`}
                         >
-                          {d.is_safe_for_user ? "Add to Cart" : "Blocked by Guardrail"}
+                          {d.is_safe_for_user ? "Add" : "Blocked by Guardrail"}
                         </button>
                       </div>
                     ))}
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {restaurants
                     .filter(
                       (r) =>
@@ -667,20 +706,19 @@ export default function TwiggyGenieDashboard() {
                       <div
                         key={r.id}
                         onClick={() => openMenu(r)}
-                        className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 hover:border-violet-500/60 cursor-pointer transition"
+                        className="p-4 rounded-2xl bg-white border border-neutral-200 hover:border-[#fc8019] hover:shadow-md cursor-pointer transition"
                       >
                         <div className="flex justify-between items-center">
-                          <span className="font-bold text-sm">{r.name}</span>
-                          <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
+                          <span className="font-extrabold text-sm text-[#1c1c1c]">{r.name}</span>
+                          <span className="text-xs font-bold px-2 py-0.5 rounded-lg bg-emerald-600 text-white">
                             ★ {r.rating}
                           </span>
                         </div>
-                        <div className="text-xs text-violet-300 mt-1">
+                        <div className="text-xs font-semibold text-[#fc8019] mt-1">
                           {r.cuisine} • {"₹".repeat(r.price_band)}
                         </div>
-                        <div className="text-xs text-slate-400 mt-1">
-                          {r.distance_km} km • ~{r.estimated_travel_minutes}m travel •{" "}
-                          {r.open_hours}
+                        <div className="text-xs text-neutral-500 mt-1">
+                          {r.distance_km} km • ~{r.estimated_travel_minutes} mins travel • {r.open_hours}
                         </div>
                       </div>
                     ))}
@@ -690,28 +728,27 @@ export default function TwiggyGenieDashboard() {
           )}
 
           {activeTab === "orders" && (
-            <div className="bg-[#0d1324] border border-slate-800 rounded-2xl p-5 space-y-4">
+            <div className="bg-white border border-neutral-200/80 rounded-2xl p-5 shadow-sm space-y-4">
               {lastPlacedOrder && (
-                <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/40 space-y-2">
+                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 space-y-1.5">
                   <div className="flex justify-between items-start">
                     <div>
-                      <div className="text-emerald-300 font-bold text-base">
+                      <div className="text-emerald-800 font-extrabold text-base">
                         Your order has been placed!
                       </div>
-                      <div className="text-xs text-slate-300 mt-0.5">
-                        Order <strong>{lastPlacedOrder.order_id}</strong> •{" "}
-                        {lastPlacedOrder.restaurant_name} • ₹{lastPlacedOrder.total_amount} (Cash on Delivery)
+                      <div className="text-xs text-emerald-900 mt-0.5">
+                        Order <strong>{lastPlacedOrder.order_id}</strong> • {lastPlacedOrder.restaurant_name} • ₹{lastPlacedOrder.total_amount} (Cash on Delivery)
                       </div>
-                      <div className="text-[11px] text-slate-400 mt-0.5">
+                      <div className="text-[11px] text-emerald-700">
                         Email notification:{" "}
                         {lastPlacedOrder.email_status === "sent"
-                          ? "Sent"
+                          ? "Sent via Resend"
                           : "Not configured (in-app notification recorded)"}
                       </div>
                     </div>
                     <button
                       onClick={() => setLastPlacedOrder(null)}
-                      className="text-xs text-slate-400 hover:text-white underline"
+                      className="text-xs font-semibold text-emerald-800 underline"
                     >
                       Dismiss
                     </button>
@@ -720,8 +757,8 @@ export default function TwiggyGenieDashboard() {
               )}
 
               <div className="flex flex-wrap justify-between items-center gap-2">
-                <h2 className="text-lg font-bold">
-                  Order Tracking {unreadCount > 0 ? `(${unreadCount} new)` : ""}
+                <h2 className="text-lg font-extrabold">
+                  My Orders {unreadCount > 0 ? `(${unreadCount} new)` : ""}
                 </h2>
                 <div className="flex items-center gap-2">
                   {unreadCount > 0 && (
@@ -730,16 +767,16 @@ export default function TwiggyGenieDashboard() {
                         await apiFetch("/api/notifications/read-all", { method: "POST" }, token);
                         setUnreadCount(0);
                       }}
-                      className="text-xs px-3 py-1.5 rounded-lg bg-violet-900/50 hover:bg-violet-800/60 text-violet-200"
+                      className="text-xs px-3 py-1.5 rounded-lg bg-orange-50 text-[#c95300] font-semibold border border-orange-200"
                     >
-                      Mark notifications read
+                      Mark read
                     </button>
                   )}
                   <button
                     onClick={() => loadAll(token)}
-                    className="text-xs px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700"
+                    className="text-xs px-3 py-1.5 rounded-lg bg-neutral-100 hover:bg-neutral-200 font-semibold"
                   >
-                    Refresh Status
+                    Refresh
                   </button>
                 </div>
               </div>
@@ -749,8 +786,10 @@ export default function TwiggyGenieDashboard() {
                   <button
                     key={f}
                     onClick={() => setOrderFilter(f)}
-                    className={`px-3 py-1 rounded-full capitalize ${
-                      orderFilter === f ? "bg-violet-600 text-white" : "bg-slate-900 text-slate-400"
+                    className={`px-3.5 py-1.5 rounded-full font-semibold capitalize transition ${
+                      orderFilter === f
+                        ? "bg-[#fc8019] text-white"
+                        : "bg-neutral-100 text-neutral-600 hover:bg-orange-50"
                     }`}
                   >
                     {f}
@@ -759,7 +798,7 @@ export default function TwiggyGenieDashboard() {
               </div>
 
               {orders.length === 0 ? (
-                <p className="text-sm text-slate-400">
+                <p className="text-sm text-neutral-500 py-4">
                   No orders placed yet for {user?.name || "this account"}.
                 </p>
               ) : (
@@ -772,58 +811,58 @@ export default function TwiggyGenieDashboard() {
                       return true;
                     })
                     .map((o) => {
-                    const idx = stages.indexOf(o.status);
-                    const statusLabel =
-                      o.status === "DELIVERED"
-                        ? "Delivered"
-                        : o.status === "CANCELLED"
-                          ? "Cancelled"
-                          : `ETA ${o.eta_minutes} mins`;
-                    return (
-                      <div
-                        key={o.order_id}
-                        className="p-4 rounded-xl bg-slate-900/80 border border-slate-800 space-y-3"
-                      >
-                        <div className="flex justify-between items-center">
-                          <div>
-                            <span className="font-bold text-sm">{o.order_id}</span>
-                            <span className="text-xs text-slate-400 ml-2">
-                              {o.restaurant_name}
+                      const idx = stages.indexOf(o.status);
+                      const statusLabel =
+                        o.status === "DELIVERED"
+                          ? "Delivered"
+                          : o.status === "CANCELLED"
+                            ? "Cancelled"
+                            : `ETA ${o.eta_minutes} mins`;
+                      return (
+                        <div
+                          key={o.order_id}
+                          className="p-4 rounded-2xl bg-[#f8f5f2] border border-neutral-200 space-y-3"
+                        >
+                          <div className="flex justify-between items-center">
+                            <div>
+                              <span className="font-extrabold text-sm">{o.order_id}</span>
+                              <span className="text-xs text-neutral-500 ml-2">
+                                {o.restaurant_name}
+                              </span>
+                            </div>
+                            <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-orange-100 text-[#c95300]">
+                              {o.status}
                             </span>
                           </div>
-                          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-violet-500/20 text-violet-200">
-                            {o.status}
-                          </span>
-                        </div>
-                        {o.status !== "CANCELLED" && (
-                          <div className="grid grid-cols-5 gap-1.5">
-                            {stages.map((s, i) => (
-                              <div
-                                key={s}
-                                className={`h-1.5 rounded-full ${
-                                  i <= idx ? "bg-violet-500" : "bg-slate-800"
-                                }`}
-                                title={s}
-                              />
-                            ))}
-                          </div>
-                        )}
-                        <div className="flex justify-between items-center text-xs text-slate-400">
-                          <span>
-                            Total: ₹{o.total_amount} • Cash on Delivery • {statusLabel}
-                          </span>
-                          {o.status !== "CANCELLED" && o.status !== "DELIVERED" && (
-                            <button
-                              onClick={() => handleCancelOrder(o.order_id)}
-                              className="text-rose-400 hover:underline"
-                            >
-                              Cancel Order
-                            </button>
+                          {o.status !== "CANCELLED" && (
+                            <div className="grid grid-cols-5 gap-1.5">
+                              {stages.map((s, i) => (
+                                <div
+                                  key={s}
+                                  className={`h-1.5 rounded-full ${
+                                    i <= idx ? "bg-[#fc8019]" : "bg-neutral-300"
+                                  }`}
+                                  title={s}
+                                />
+                              ))}
+                            </div>
                           )}
+                          <div className="flex justify-between items-center text-xs text-neutral-600">
+                            <span>
+                              Total: <strong>₹{o.total_amount}</strong> • Cash on Delivery • {statusLabel}
+                            </span>
+                            {o.status !== "CANCELLED" && o.status !== "DELIVERED" && (
+                              <button
+                                onClick={() => handleCancelOrder(o.order_id)}
+                                className="text-rose-600 font-semibold hover:underline"
+                              >
+                                Cancel Order
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
                 </div>
               )}
             </div>
@@ -831,21 +870,20 @@ export default function TwiggyGenieDashboard() {
 
           {activeTab === "profile" && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* Profile & Guardrails */}
-              <div className="bg-[#0d1324] border border-slate-800 rounded-2xl p-5 space-y-4">
-                <h2 className="text-lg font-bold">Profile & Safety Guardrails</h2>
+              <div className="bg-white border border-neutral-200/80 rounded-2xl p-5 shadow-sm space-y-4">
+                <h2 className="text-lg font-extrabold">Profile & Safety Guardrails</h2>
                 <form onSubmit={handleUpdateProfile} className="space-y-3 text-sm">
                   <input
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
                     placeholder="Full name"
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2"
+                    className="w-full bg-[#f8f5f2] border border-neutral-300 rounded-xl px-3 py-2"
                   />
                   <div className="grid grid-cols-2 gap-2">
                     <select
                       value={editCity}
                       onChange={(e) => setEditCity(e.target.value)}
-                      className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2"
+                      className="bg-[#f8f5f2] border border-neutral-300 rounded-xl px-3 py-2"
                     >
                       {CITIES.map((c) => (
                         <option key={c} value={c}>{c}</option>
@@ -854,7 +892,7 @@ export default function TwiggyGenieDashboard() {
                     <select
                       value={editDiet}
                       onChange={(e) => setEditDiet(e.target.value)}
-                      className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-2"
+                      className="bg-[#f8f5f2] border border-neutral-300 rounded-xl px-3 py-2"
                     >
                       <option value="veg">Veg</option>
                       <option value="jain">Jain</option>
@@ -866,27 +904,27 @@ export default function TwiggyGenieDashboard() {
                     value={editAddress}
                     onChange={(e) => setEditAddress(e.target.value)}
                     placeholder="Delivery address"
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2"
+                    className="w-full bg-[#f8f5f2] border border-neutral-300 rounded-xl px-3 py-2"
                   />
                   <input
                     type="number"
                     value={editBudget}
                     onChange={(e) => setEditBudget(Number(e.target.value))}
                     placeholder="Default budget (₹)"
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2"
+                    className="w-full bg-[#f8f5f2] border border-neutral-300 rounded-xl px-3 py-2"
                   />
                   <div>
-                    <div className="text-xs text-slate-400 mb-1.5">Allergens to Block</div>
+                    <div className="text-xs text-neutral-500 mb-1.5 font-semibold">Allergens to Block</div>
                     <div className="flex flex-wrap gap-1.5">
                       {ALLERGEN_OPTIONS.map((a) => (
                         <button
                           type="button"
                           key={a}
                           onClick={() => toggleAllergen(a)}
-                          className={`px-2.5 py-1 rounded-full text-xs border transition ${
+                          className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition ${
                             editAllergens.includes(a)
-                              ? "bg-amber-500/20 border-amber-500 text-amber-200"
-                              : "bg-slate-900 border-slate-700 text-slate-400"
+                              ? "bg-amber-100 border-amber-500 text-amber-900"
+                              : "bg-white border-neutral-300 text-neutral-600"
                           }`}
                         >
                           {a}
@@ -896,23 +934,22 @@ export default function TwiggyGenieDashboard() {
                   </div>
                   <button
                     type="submit"
-                    className="w-full py-2 rounded-xl bg-violet-600 hover:bg-violet-500 font-semibold"
+                    className="w-full py-2.5 rounded-xl bg-[#fc8019] hover:bg-[#e86f0c] text-white font-bold"
                   >
                     Save Profile & Guardrails
                   </button>
                 </form>
               </div>
 
-              {/* Login / Register */}
-              <div className="bg-[#0d1324] border border-slate-800 rounded-2xl p-5 space-y-4">
-                <h2 className="text-lg font-bold">Account & Authentication</h2>
+              <div className="bg-white border border-neutral-200/80 rounded-2xl p-5 shadow-sm space-y-4">
+                <h2 className="text-lg font-extrabold">Account & Authentication</h2>
                 <form onSubmit={handleAuth} className="space-y-3 text-sm">
                   <div className="flex gap-2 text-xs">
                     <button
                       type="button"
                       onClick={() => setAuthMode("login")}
-                      className={`px-3 py-1.5 rounded-lg ${
-                        authMode === "login" ? "bg-violet-600" : "bg-slate-800"
+                      className={`px-3.5 py-1.5 rounded-full font-semibold ${
+                        authMode === "login" ? "bg-[#fc8019] text-white" : "bg-neutral-100 text-neutral-600"
                       }`}
                     >
                       Login
@@ -920,8 +957,8 @@ export default function TwiggyGenieDashboard() {
                     <button
                       type="button"
                       onClick={() => setAuthMode("register")}
-                      className={`px-3 py-1.5 rounded-lg ${
-                        authMode === "register" ? "bg-violet-600" : "bg-slate-800"
+                      className={`px-3.5 py-1.5 rounded-full font-semibold ${
+                        authMode === "register" ? "bg-[#fc8019] text-white" : "bg-neutral-100 text-neutral-600"
                       }`}
                     >
                       Register
@@ -933,7 +970,7 @@ export default function TwiggyGenieDashboard() {
                       onChange={(e) => setAuthName(e.target.value)}
                       placeholder="Full name"
                       required
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2"
+                      className="w-full bg-[#f8f5f2] border border-neutral-300 rounded-xl px-3 py-2"
                     />
                   )}
                   <input
@@ -942,7 +979,7 @@ export default function TwiggyGenieDashboard() {
                     value={authEmail}
                     onChange={(e) => setAuthEmail(e.target.value)}
                     placeholder="Email"
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2"
+                    className="w-full bg-[#f8f5f2] border border-neutral-300 rounded-xl px-3 py-2"
                   />
                   <div className="relative">
                     <input
@@ -951,12 +988,12 @@ export default function TwiggyGenieDashboard() {
                       value={authPassword}
                       onChange={(e) => setAuthPassword(e.target.value)}
                       placeholder="Password"
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 pr-14"
+                      className="w-full bg-[#f8f5f2] border border-neutral-300 rounded-xl px-3 py-2 pr-14"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
-                      className="absolute right-3 top-2 text-xs text-slate-400"
+                      className="absolute right-3 top-2 text-xs text-neutral-500 font-semibold"
                     >
                       {showPassword ? "Hide" : "Show"}
                     </button>
@@ -964,7 +1001,7 @@ export default function TwiggyGenieDashboard() {
                   <button
                     type="submit"
                     disabled={authBusy}
-                    className="w-full py-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 font-semibold disabled:opacity-50"
+                    className="w-full py-2.5 rounded-xl bg-[#1c1c1c] hover:bg-neutral-800 text-white font-bold disabled:opacity-50"
                   >
                     {authBusy
                       ? "Authenticating..."
@@ -973,87 +1010,92 @@ export default function TwiggyGenieDashboard() {
                         : "Create Account"}
                   </button>
                 </form>
-                <div className="pt-3 border-t border-slate-800 text-xs text-slate-400">
-                  Demo credentials: <code>veg@twiggy.ai</code> / <code>demo123</code>
+                <div className="pt-3 border-t border-neutral-200 text-xs text-neutral-500">
+                  Demo login: <code>veg@twiggy.ai</code> / <code>demo123</code>
                 </div>
               </div>
             </div>
           )}
         </section>
 
-        {/* Right Panel: Live Cart + Tool-Call Activity Log */}
+        {/* Right 4 columns: Live Cart + Tool-Call Activity Log */}
         <aside className="lg:col-span-4 flex flex-col gap-5">
           {/* Live Cart */}
-          <div className="bg-[#0d1324] border border-slate-800 rounded-2xl p-5">
-            <h3 className="text-base font-bold mb-3">Live Cart</h3>
+          <div className="bg-white border border-neutral-200/80 rounded-2xl p-5 shadow-sm">
+            <div className="flex justify-between items-center mb-3">
+              <h3 className="text-base font-extrabold">Your Cart</h3>
+              <span className="text-xs font-bold text-[#fc8019] bg-orange-50 px-2.5 py-0.5 rounded-full">
+                {totalCartItems} {totalCartItems === 1 ? "item" : "items"}
+              </span>
+            </div>
             {!cart || cart.items.length === 0 ? (
-              <p className="text-xs text-slate-400">Your cart is empty.</p>
+              <p className="text-xs text-neutral-500 py-2">Your cart is empty. Ask Genie or add a dish from Discover!</p>
             ) : (
               <div className="space-y-3">
-                <div className="text-xs text-violet-300 font-semibold">
+                <div className="text-xs font-bold text-[#c95300]">
                   {cart.restaurant_name} • ETA {cart.eta_minutes} mins
                 </div>
                 {cart.items.map((item) => (
                   <div
                     key={item.dish_id}
-                    className="flex justify-between items-center text-sm bg-slate-900/70 p-2.5 rounded-xl"
+                    className="flex justify-between items-center text-sm bg-[#f8f5f2] p-2.5 rounded-xl border border-neutral-200/70"
                   >
                     <div>
-                      <div className="font-medium">{item.name}</div>
-                      <div className="text-xs text-slate-400">₹{item.unit_price}</div>
+                      <div className="font-semibold text-[#1c1c1c]">{item.name}</div>
+                      <div className="text-xs text-neutral-500">₹{item.unit_price}</div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 bg-white border border-orange-300 rounded-lg px-1.5 py-0.5">
                       <button
                         onClick={() => updateQty(item.dish_id, item.quantity - 1)}
-                        className="w-6 h-6 rounded bg-slate-800 text-xs hover:bg-slate-700"
+                        className="w-5 h-5 font-bold text-[#fc8019]"
                       >
                         -
                       </button>
-                      <span className="text-xs font-bold">{item.quantity}</span>
+                      <span className="text-xs font-extrabold">{item.quantity}</span>
                       <button
                         onClick={() => updateQty(item.dish_id, item.quantity + 1)}
-                        className="w-6 h-6 rounded bg-slate-800 text-xs hover:bg-slate-700"
+                        className="w-5 h-5 font-bold text-[#fc8019]"
                       >
                         +
                       </button>
                     </div>
                   </div>
                 ))}
-                <div className="border-t border-slate-800 pt-3 text-xs space-y-1">
-                  <div className="flex justify-between text-slate-400">
-                    <span>Subtotal</span>
+                <div className="border-t border-neutral-200 pt-3 text-xs space-y-1">
+                  <div className="flex justify-between text-neutral-600">
+                    <span>Item Subtotal</span>
                     <span>₹{cart.subtotal}</span>
                   </div>
-                  <div className="flex justify-between text-slate-400">
+                  <div className="flex justify-between text-neutral-600">
                     <span>Delivery Fee</span>
                     <span>₹{cart.delivery_fee}</span>
                   </div>
-                  <div className="flex justify-between text-sm font-bold text-white pt-1">
-                    <span>Total</span>
+                  <div className="flex justify-between text-sm font-extrabold text-[#1c1c1c] pt-1">
+                    <span>To Pay (Cash on Delivery)</span>
                     <span>₹{cart.total_amount}</span>
                   </div>
                 </div>
                 {cart.budget_exceeded && (
-                  <div className="text-xs text-amber-300 bg-amber-500/10 p-2 rounded-lg">
-                    ⚠️ Exceeds your ₹{cart.budget} budget.
+                  <div className="text-xs text-amber-900 bg-amber-50 border border-amber-300 p-2.5 rounded-xl">
+                    ⚠️ Exceeds your ₹{cart.budget} budget by ₹{(cart.total_amount - cart.budget).toFixed(0)}.
                   </div>
                 )}
                 {!preview ? (
                   <button
                     onClick={handlePreviewOrder}
-                    className="w-full py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-sm font-semibold"
+                    className="w-full py-2.5 rounded-xl bg-[#fc8019] hover:bg-[#e86f0c] text-white text-sm font-extrabold shadow-sm transition"
                   >
                     Preview Order
                   </button>
                 ) : (
                   <div className="space-y-2.5">
-                    <div className="text-[11px] text-slate-400 bg-slate-900 p-2 rounded-lg">
-                      Confirmation ID ready ({preview.confirmation_id.slice(0, 12)}…)
+                    <div className="text-[11px] text-neutral-600 bg-orange-50 border border-orange-200 p-2.5 rounded-xl">
+                      Confirmation ID: <code>{preview.confirmation_id.slice(0, 14)}…</code>
                       <br />
-                      Payment: <strong>Pay on Delivery</strong> (Razorpay not configured)
+                      Payment Method: <strong>Cash on Delivery</strong>
                     </div>
                     {preview.requires_high_value_ack && (
-                      <label className="flex items-start gap-2 text-xs text-amber-200 cursor-pointer">
+                      <label className="flex items-start gap-2 text-xs text-amber-900 cursor-pointer">
                         <input
                           type="checkbox"
                           checked={highValueAck}
@@ -1065,9 +1107,9 @@ export default function TwiggyGenieDashboard() {
                     )}
                     <button
                       onClick={handlePlaceOrder}
-                      className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 text-sm font-bold"
+                      className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold shadow-sm transition"
                     >
-                      Confirm & Place Order (₹{cart.total_amount})
+                      Confirm Order (₹{cart.total_amount})
                     </button>
                   </div>
                 )}
@@ -1076,10 +1118,10 @@ export default function TwiggyGenieDashboard() {
           </div>
 
           {/* Visible Tool-Call Activity Log */}
-          <div className="bg-[#0d1324] border border-slate-800 rounded-2xl p-5 flex-1">
-            <h3 className="text-base font-bold mb-3">Tool-Call Activity Log</h3>
+          <div className="bg-white border border-neutral-200/80 rounded-2xl p-5 shadow-sm flex-1">
+            <h3 className="text-base font-extrabold mb-3">MCP Tool Activity</h3>
             {toolLogs.length === 0 ? (
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-neutral-500">
                 Send a message to Genie or add a dish to inspect live MCP/Commerce tool calls.
               </p>
             ) : (
@@ -1089,23 +1131,23 @@ export default function TwiggyGenieDashboard() {
                     key={i}
                     className={`p-2.5 rounded-xl border text-xs ${
                       t.status === "error"
-                        ? "bg-rose-950/40 border-rose-500/40"
-                        : "bg-slate-900/80 border-slate-800"
+                        ? "bg-rose-50 border-rose-200"
+                        : "bg-[#f8f5f2] border-neutral-200"
                     }`}
                   >
                     <div className="flex justify-between items-center">
-                      <span className="font-mono text-violet-300 font-semibold">
+                      <span className="font-mono text-[#c95300] font-bold">
                         {t.tool}()
                       </span>
                       <span
-                        className={`text-[10px] font-bold uppercase ${
-                          t.status === "error" ? "text-rose-400" : "text-emerald-400"
+                        className={`text-[10px] font-extrabold uppercase ${
+                          t.status === "error" ? "text-rose-600" : "text-emerald-700"
                         }`}
                       >
                         {t.status === "error" ? "Failed" : "Completed"}
                       </span>
                     </div>
-                    <div className="text-slate-400 mt-0.5">{t.result}</div>
+                    <div className="text-neutral-600 mt-0.5">{t.result}</div>
                   </div>
                 ))}
               </div>

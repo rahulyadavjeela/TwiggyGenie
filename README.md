@@ -88,3 +88,8 @@ See [.env.example](.env.example) and [frontend/.env.local.example](frontend/.env
 ## AI Usage Log
 - Built with AI coding assistance for scaffolding, backend/MCP/frontend implementation, automated tests, and documentation.
 - Key bugs caught and fixed through testing: `mcp` 2.x `MCPServer` API rename, Starlette `/mcp` mount 307/404 redirect, Vercel MCP `421 Invalid Host header` (fixed with `stateless_http=True`, `json_response=True`, and `enable_dns_rebinding_protection=False`), `eggetarian` diet normalization, and negated allergen phrase scrubbing (`"no peanuts"`).
+
+## Contact
+- **Builder**: Jeela Rahul
+- **Email**: jeelarahul0@gmail.com
+- **Phone**: 9381963840
