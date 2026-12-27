@@ -1,0 +1,119 @@
+from fastapi import APIRouter, Depends, HTTPException, Query
+from app import commerce
+from app.auth import get_current_user
+from app.models import AddToCartRequest, PlaceOrderRequest, UpdateCartRequest
+
+router = APIRouter(tags=["commerce"])
+
+
+@router.get("/api/restaurants")
+def list_restaurants(
+    city: str | None = None,
+    cuisine: str | None = None,
+    query: str | None = None,
+    max_price_band: int | None = None,
+    min_rating: float | None = None,
+    only_open: bool = True,
+    limit: int = Query(default=20, ge=1, le=100),
+    user: dict = Depends(get_current_user),
+):
+    return {
+        "restaurants": commerce.search_restaurants(
+            user=user,
+            city=city,
+            cuisine=cuisine,
+            query=query,
+            max_price_band=max_price_band,
+            min_rating=min_rating,
+            only_open=only_open,
+            limit=limit,
+        )
+    }
+
+
+@router.get("/api/restaurants/{restaurant_id}/menu")
+def restaurant_menu(
+    restaurant_id: str,
+    filter_safe: bool = False,
+    max_price: float | None = None,
+    min_spice: int | None = None,
+    max_spice: int | None = None,
+    user: dict = Depends(get_current_user),
+):
+    try:
+        return commerce.get_menu(
+            user=user,
+            restaurant_id=restaurant_id,
+            filter_safe=filter_safe,
+            max_price=max_price,
+            min_spice=min_spice,
+            max_spice=max_spice,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.post("/api/cart/items")
+def add_cart_item(req: AddToCartRequest, user: dict = Depends(get_current_user)):
+    try:
+        return commerce.add_to_cart(user, req.dish_id, req.quantity)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.put("/api/cart/items")
+def update_cart_item(req: UpdateCartRequest, user: dict = Depends(get_current_user)):
+    try:
+        return commerce.update_cart_item(user, req.dish_id, req.quantity)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/api/cart")
+def get_cart(user: dict = Depends(get_current_user)):
+    return commerce.view_cart(user)
+
+
+@router.post("/api/orders/preview")
+def preview(user: dict = Depends(get_current_user)):
+    try:
+        return commerce.preview_order(user)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post("/api/orders")
+def place(req: PlaceOrderRequest, user: dict = Depends(get_current_user)):
+    try:
+        return commerce.place_order(user, req.confirmation_id, req.high_value_confirmed)
+    except PermissionError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/api/orders")
+def list_orders(user: dict = Depends(get_current_user)):
+    return {"orders": commerce.track_order(user)}
+
+
+@router.get("/api/orders/{order_id}")
+def get_order(order_id: str, user: dict = Depends(get_current_user)):
+    try:
+        return commerce.track_order(user, order_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@router.post("/api/orders/{order_id}/cancel")
+def cancel(order_id: str, user: dict = Depends(get_current_user)):
+    try:
+        return commerce.cancel_order(user, order_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except PermissionError as e:
+        raise HTTPException(status_code=400, detail=str(e))

@@ -1,0 +1,9 @@
+node_modules/
+.next/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.env.local
+data/twiggy_genie.db
+data/twiggy_genie_v1.zip
