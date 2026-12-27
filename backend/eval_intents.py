@@ -8,11 +8,12 @@ INTENTS_PATH = Path(__file__).resolve().parent.parent / "data" / "raw" / "twiggy
 
 
 def main():
-    intents = json.loads(INTENTS_PATH.read_text(encoding="utf-8"))[:30]
+    intents = json.loads(INTENTS_PATH.read_text(encoding="utf-8"))
     passed = 0
     violations = 0
     total_tools = 0
     total_latency_ms = 0.0
+    results_list = []
 
     with TestClient(app) as client:
         for item in intents:
@@ -51,13 +52,32 @@ def main():
 
             if ok and res.status_code == 200:
                 passed += 1
+            results_list.append({
+                "id": item.get("id"),
+                "text": item["text"],
+                "passed": ok and res.status_code == 200,
+                "tool_calls": len(data.get("tool_calls", [])),
+                "latency_ms": round(dt, 2),
+            })
 
     n = len(intents)
+    summary = {
+        "evaluated_intents": n,
+        "task_success_rate": f"{passed}/{n} ({round(passed / n * 100, 1)}%)",
+        "constraint_violations": violations,
+        "average_tool_calls": round(total_tools / n, 2),
+        "average_latency_ms": round(total_latency_ms / n, 2),
+        "estimated_api_cost_usd": 0.0,
+        "mode": "rule-based",
+        "results": results_list,
+    }
+    out_path = Path(__file__).resolve().parent / "evaluation_results.json"
+    out_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
     print(f"Evaluated Intents: {n}")
-    print(f"Task Success Rate: {passed}/{n} ({round(passed / n * 100, 1)}%)")
+    print(f"Task Success Rate: {summary['task_success_rate']}")
     print(f"Constraint Violations: {violations}")
-    print(f"Average Tool Calls: {round(total_tools / n, 2)}")
-    print(f"Average Latency: {round(total_latency_ms / n, 2)} ms")
+    print(f"Average Tool Calls: {summary['average_tool_calls']}")
+    print(f"Average Latency: {summary['average_latency_ms']} ms")
     print("Estimated API Cost: $0.0000 (rule-based agent mode)")
 
 

@@ -215,6 +215,40 @@ def run_genie_agent(user: dict, message: str, history: list[dict] | None = None)
             "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
         }
 
+    if "swap" in low or "less spicy" in low or "cheaper" in low:
+        cart = commerce.view_cart(user)
+        log_tool("view_cart", {}, f"{len(cart['items'])} items")
+        if not cart["items"]:
+            return {
+                "reply": "Your cart is empty. Tell me what you'd like to order first!",
+                "tool_calls": tool_calls,
+                "cart": cart,
+                "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+            }
+        current_item = cart["items"][-1]
+        menu = commerce.get_menu(user=user, restaurant_id=cart["restaurant_id"], filter_safe=True)
+        log_tool("get_menu", {"restaurant_id": cart["restaurant_id"], "filter_safe": True}, f"{len(menu['dishes'])} safe dishes")
+        candidates = [d for d in menu["dishes"] if d["id"] != current_item["dish_id"]]
+        if "less spicy" in low:
+            candidates = [d for d in candidates if d["spice_level"] < current_item["spice_level"]] or sorted(candidates, key=lambda x: x["spice_level"])
+        if "cheaper" in low:
+            candidates = [d for d in candidates if d["price"] < current_item["unit_price"]] or sorted(candidates, key=lambda x: x["price"])
+        if candidates:
+            alt = candidates[0]
+            commerce.update_cart_item(user, current_item["dish_id"], 0)
+            updated = commerce.add_to_cart(user, alt["id"], current_item["quantity"])
+            log_tool("add_to_cart", {"dish_id": alt["id"], "quantity": current_item["quantity"]}, f"swapped to {alt['name']}")
+            prev = commerce.preview_order(user)
+            log_tool("preview_order", {}, f"confirmation_id={prev['confirmation_id']}")
+            _PENDING_CONFIRMATIONS[user["id"]] = prev
+            return {
+                "reply": f"Swapped **{current_item['name']}** for **{alt['name']}** (₹{alt['price']}, Spice {alt['spice_level']}/5). New total: **₹{updated['total_amount']}**. Reply **yes** to confirm!",
+                "tool_calls": tool_calls,
+                "cart": updated,
+                "preview": prev,
+                "latency_ms": round((time.perf_counter() - t0) * 1000, 1),
+            }
+
     # 5. Ambiguity check: very short generic request
     if low in {"order food", "i am hungry", "hungry", "order something", "get me food", "surprise me"}:
         return {

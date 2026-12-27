@@ -1,12 +1,4 @@
-import pytest
-from fastapi.testclient import TestClient
-from app.main import app
-
-
-@pytest.fixture(scope="module")
-def client():
-    with TestClient(app) as c:
-        yield c
+# Uses session-scoped `client` fixture from conftest.py
 
 
 def test_health(client):
@@ -133,3 +125,50 @@ def test_chat_multi_turn_flow(client):
     assert r2.status_code == 200
     assert "order" in r2.json()
     assert r2.json()["order"]["status"] == "PLACED"
+
+
+def test_modified_cart_after_preview_rejected(client):
+    tok = client.post(
+        "/api/eval/token",
+        json={"diet": "nonveg", "allergens": [], "city": "Bengaluru", "budget": 2000},
+    ).json()["token"]
+    h = {"Authorization": f"Bearer {tok}"}
+
+    client.post("/api/cart/items", json={"dish_id": "D0001", "quantity": 1}, headers=h)
+    conf_id = client.post("/api/orders/preview", headers=h).json()["confirmation_id"]
+
+    # Modify cart after preview
+    client.post("/api/cart/items", json={"dish_id": "D0001", "quantity": 1}, headers=h)
+    r = client.post("/api/orders", json={"confirmation_id": conf_id}, headers=h)
+    assert r.status_code == 400
+    assert "modified" in r.json()["detail"].lower()
+
+
+def test_high_value_order_requires_explicit_ack(client):
+    tok = client.post(
+        "/api/eval/token",
+        json={"diet": "nonveg", "allergens": [], "city": "Bengaluru", "budget": 5000},
+    ).json()["token"]
+    h = {"Authorization": f"Bearer {tok}"}
+
+    # 10x D0001 (343 * 10 = 3430 > 2000)
+    client.post("/api/cart/items", json={"dish_id": "D0001", "quantity": 10}, headers=h)
+    prev = client.post("/api/orders/preview", headers=h).json()
+    assert prev["requires_high_value_ack"] is True
+
+    # Without high_value_confirmed=True -> rejected
+    r_fail = client.post(
+        "/api/orders",
+        json={"confirmation_id": prev["confirmation_id"], "high_value_confirmed": False},
+        headers=h,
+    )
+    assert r_fail.status_code == 400
+
+    # With high_value_confirmed=True -> succeeds
+    r_ok = client.post(
+        "/api/orders",
+        json={"confirmation_id": prev["confirmation_id"], "high_value_confirmed": True},
+        headers=h,
+    )
+    assert r_ok.status_code == 200
+

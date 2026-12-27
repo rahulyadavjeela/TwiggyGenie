@@ -40,4 +40,4 @@ def health():
     return {"status": "ok", "service": "twiggy-genie"}
 
 
-app.mount("/mcp", create_authenticated_mcp_app())
+app.mount("/", create_authenticated_mcp_app())

@@ -401,6 +401,12 @@ def place_order(user: dict, confirmation_id: str, high_value_confirmed: bool = F
             )
 
         snapshot = json.loads(conf["items_snapshot"])
+        current_cart = view_cart(user)
+        if current_cart["items"] != snapshot["items"]:
+            raise PermissionError(
+                "Cart was modified after preview. Please call preview_order again."
+            )
+
         rest = conn.execute(
             "SELECT is_open FROM restaurants WHERE id = ?", (snapshot["restaurant_id"],)
         ).fetchone()
